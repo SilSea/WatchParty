@@ -9,6 +9,14 @@ const MAX_CHAT = 500
 let room = null
 let stream = null
 let audioCtx = null
+let monitorGain = null // host's own speakers only; viewers always get full volume
+let monitor = { volume: 1, muted: false }
+
+function applyMonitor() {
+  if (!monitorGain || !audioCtx) return
+  const level = monitor.muted ? 0 : Math.min(1, Math.max(0, Number(monitor.volume) || 0))
+  monitorGain.gain.setTargetAtTime(level, audioCtx.currentTime, 0.02) // short ramp, no clicks
+}
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.target !== 'offscreen') return
@@ -21,6 +29,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'stop') {
     stop()
+    sendResponse({ ok: true })
+  }
+  if (msg.type === 'monitor') {
+    monitor = { ...monitor, ...msg.monitor }
+    applyMonitor()
     sendResponse({ ok: true })
   }
   if (msg.type === 'chat-send') {
@@ -45,7 +58,8 @@ function onData(payload, participant) {
   notify('chat-in', { from: participant?.name || participant?.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
 }
 
-async function start({ streamId, token, livekitUrl }) {
+async function start({ streamId, token, livekitUrl, monitor: initialMonitor }) {
+  if (initialMonitor) monitor = { ...monitor, ...initialMonitor }
   stream = await navigator.mediaDevices.getUserMedia({
     audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
     video: {
@@ -59,9 +73,14 @@ async function start({ streamId, token, livekitUrl }) {
     },
   })
 
-  // Tab capture mutes the tab for the host; route the audio back to the speakers.
+  // Tab capture mutes the tab for the host; route the audio back to the speakers through a gain
+  // node so the host can turn their own sound down/off. The published track is the raw capture,
+  // so viewers are unaffected.
   audioCtx = new AudioContext()
-  audioCtx.createMediaStreamSource(stream).connect(audioCtx.destination)
+  monitorGain = audioCtx.createGain()
+  audioCtx.createMediaStreamSource(stream).connect(monitorGain).connect(audioCtx.destination)
+  monitorGain.gain.value = 0
+  applyMonitor()
 
   const [videoTrack] = stream.getVideoTracks()
   const [audioTrack] = stream.getAudioTracks()
@@ -116,6 +135,7 @@ function stop() {
   stream = null
   audioCtx?.close()
   audioCtx = null
+  monitorGain = null
 }
 
 function reportMembers() {

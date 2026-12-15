@@ -39,9 +39,20 @@
     <button id="stop" class="danger">หยุด stream</button>
   </section>
 
+  <div class="monitor">
+    <span class="monitor-title">เสียงฝั่งฉัน</span>
+    <div class="row">
+      <button id="monitor-mute" class="icon-btn" type="button">🔊</button>
+      <input id="monitor-volume" type="range" min="0" max="100" step="1" value="100" aria-label="เสียงฝั่งฉัน">
+      <span id="monitor-label" class="muted monitor-label">100%</span>
+    </div>
+    <p class="hint">ปรับแค่ที่คุณได้ยิน เพื่อนยังได้ยินเต็ม · เปิด volume ของ player ในเว็บไว้ 100% แล้วปรับที่นี่แทน</p>
+  </div>
+
   <p id="error" class="error" hidden></p>
   <p id="version" class="version"></p>
 
+  <script src="monitor.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -105,12 +105,14 @@ async function startParty({ tabId, server, name, title }) {
     await setState({ code: room.code, hostKey: room.hostKey, viewerUrl: room.viewerUrl })
 
     await ensureOffscreen()
+    const { monitor } = await chrome.storage.local.get('monitor')
     const res = await chrome.runtime.sendMessage({
       target: 'offscreen',
       type: 'start',
       streamId,
       token: room.token,
       livekitUrl: room.livekitUrl,
+      monitor,
     })
     if (!res?.ok) throw new Error(res?.error ?? 'Capture failed')
 
@@ -182,6 +184,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const offscreen = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
   if (!offscreen.length) await stopParty()
 })()
+
+// Host's own speaker volume (popup / side panel write it; the offscreen document can't read storage).
+chrome.storage.local.onChanged.addListener(async (changes) => {
+  if (!changes.monitor) return
+  const offscreen = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
+  if (offscreen.length) {
+    await chrome.runtime.sendMessage({ target: 'offscreen', type: 'monitor', monitor: changes.monitor.newValue }).catch(() => {})
+  }
+})
 
 // Captured tab closed -> end the party.
 chrome.tabs.onRemoved.addListener(async (tabId) => {

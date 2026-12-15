@@ -8,12 +8,19 @@
   <header>
     <div id="status" class="status idle">ยังไม่ได้เริ่ม stream</div>
     <div id="members" class="members"></div>
+    <div class="monitor" title="ปรับแค่ที่คุณได้ยิน เพื่อนยังได้ยินเต็ม">
+      <span>เสียงฝั่งฉัน</span>
+      <button id="monitor-mute" class="icon-btn" type="button">🔊</button>
+      <input id="monitor-volume" type="range" min="0" max="100" step="1" value="100" aria-label="เสียงฝั่งฉัน">
+      <span id="monitor-label">100%</span>
+    </div>
   </header>
   <ul id="messages"></ul>
   <form id="chat-form">
     <input id="chat-input" maxlength="500" placeholder="พิมพ์ข้อความ…" autocomplete="off" disabled>
     <button type="submit" disabled>ส่ง</button>
   </form>
+  <script src="monitor.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>
