@@ -55,11 +55,17 @@ async function start({ streamId, token, livekitUrl }) {
 
   await room.connect(livekitUrl, token, { autoSubscribe: false })
 
+  // ScreenShare tracks read `screenShareEncoding`, NOT `videoEncoding`; without it livekit-client
+  // falls back to its screen-share preset (2.5 Mbps @ 15 fps), which looks blurry and choppy for video.
+  // Single layer (no simulcast): small friend groups all want full quality, and the host
+  // only has to encode once, which keeps CPU free for 30 fps.
+  const encoding = { maxBitrate: 6_000_000, maxFramerate: 30 }
   await room.localParticipant.publishTrack(videoTrack, {
     name: 'tab-video',
     source: Track.Source.ScreenShare,
-    simulcast: true, // lets slow viewers get a lower layer
-    videoEncoding: { maxBitrate: 4_000_000, maxFramerate: 30 },
+    simulcast: false,
+    screenShareEncoding: encoding,
+    videoEncoding: encoding,
     degradationPreference: 'maintain-framerate',
   })
 
