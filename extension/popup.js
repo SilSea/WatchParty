@@ -44,9 +44,11 @@ $('start').addEventListener('click', async () => {
   if (res?.error) render({ status: 'idle', error: res.error })
 })
 
-$('stop').addEventListener('click', () => {
-  chrome.runtime.sendMessage({ target: 'background', type: 'stop' })
-})
+for (const id of ['stop', 'cancel']) {
+  $(id).addEventListener('click', () => {
+    chrome.runtime.sendMessage({ target: 'background', type: 'stop' })
+  })
+}
 
 $('copy').addEventListener('click', async () => {
   await navigator.clipboard.writeText($('link').value)

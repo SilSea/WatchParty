@@ -94,6 +94,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return true // async response
 })
 
+// On service-worker wake: if state says we're streaming but the offscreen document is gone
+// (extension reloaded, crash), reset so the user isn't stuck.
+;(async () => {
+  const state = await getState()
+  if (state.status === 'idle') return
+  const offscreen = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
+  if (!offscreen.length) await stopParty()
+})()
+
 // Captured tab closed -> end the party.
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const state = await getState()
