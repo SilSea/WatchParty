@@ -35,3 +35,10 @@ button:disabled, input:disabled { opacity: 0.4; cursor: not-allowed; }
 .stats { font-size: 12px; color: #8a93a6; font-variant-numeric: tabular-nums; }
 .stats .warn { color: #f5a623; }
 .stats .ok { color: #3ecf8e; }
+.stream-tab { font-size: 12px; color: #8a93a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.party-title { display: grid; gap: 4px; font-size: 12px; color: #8a93a6; }
+.party-title .row { display: flex; gap: 6px; }
+.party-title input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: #e8eaf0; background: #0f1115; border: 1px solid #262b36; border-radius: 6px; padding: 5px 8px; }
+.party-title button[type=submit] { font: inherit; border: 0; border-radius: 6px; padding: 5px 10px; background: #2b3245; color: #e8eaf0; cursor: pointer; }
+.title-meta { display: flex; justify-content: space-between; gap: 6px; }
+.link-btn { background: none; border: 0; color: #7aa2ff; padding: 0; font: inherit; cursor: pointer; }

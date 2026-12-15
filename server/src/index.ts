@@ -4,7 +4,7 @@ import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { config } from './config.ts'
 import { RoomStore } from './rooms.ts'
-import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken } from './livekit.ts'
+import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, setLiveKitRoomTitle } from './livekit.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const webDir = path.resolve(here, '../../web')
@@ -23,6 +23,8 @@ app.addHook('onRequest', async (req, reply) => {
 })
 app.options('/api/*', async (_req, reply) => reply.code(204).send())
 
+const titleSchema = { type: 'string', maxLength: 200 }
+const hostKeySchema = { type: 'string', maxLength: 100 }
 const nameSchema = { type: 'string', minLength: 1, maxLength: 40, pattern: '\\S' } // not just spaces
 const codeParams = {
   type: 'object',
@@ -40,14 +42,14 @@ app.post<{ Body: { name: string; title?: string } }>(
       body: {
         type: 'object',
         required: ['name'],
-        properties: { name: nameSchema, title: { type: 'string', maxLength: 200 } },
+        properties: { name: nameSchema, title: titleSchema },
       },
     },
   },
   async (req) => {
     const room = rooms.create(req.body.title?.trim() || 'Watch Party')
     try {
-      await createLiveKitRoom(room.code)
+      await createLiveKitRoom(room.code, room.title)
     } catch (err) {
       rooms.delete(room.code)
       req.log.error(err, 'LiveKit createRoom failed')
@@ -99,13 +101,42 @@ app.post<{ Params: { code: string }; Body: { name: string } }>(
   },
 )
 
+// Host renames the party (manually, or the extension follows the YouTube video title).
+app.post<{ Params: { code: string }; Body: { hostKey: string; title: string } }>(
+  '/api/rooms/:code/title',
+  {
+    schema: {
+      params: codeParams,
+      body: {
+        type: 'object',
+        required: ['hostKey', 'title'],
+        properties: { hostKey: hostKeySchema, title: { ...titleSchema, minLength: 1, pattern: '\\S' } },
+      },
+    },
+  },
+  async (req, reply) => {
+    const room = rooms.get(req.params.code)
+    if (!room) return reply.code(404).send({ error: 'Room not found' })
+    if (!rooms.isHost(room, req.body.hostKey)) return reply.code(403).send({ error: 'Not the host' })
+    const title = req.body.title.trim()
+    try {
+      await setLiveKitRoomTitle(room.code, title)
+    } catch (err) {
+      req.log.error(err, 'LiveKit updateRoomMetadata failed')
+      return reply.code(502).send({ error: 'Cannot reach LiveKit server' })
+    }
+    rooms.setTitle(room, title)
+    return { ok: true, title }
+  },
+)
+
 // Host ends the party.
 app.post<{ Params: { code: string }; Body: { hostKey: string } }>(
   '/api/rooms/:code/close',
   {
     schema: {
       params: codeParams,
-      body: { type: 'object', required: ['hostKey'], properties: { hostKey: { type: 'string', maxLength: 100 } } },
+      body: { type: 'object', required: ['hostKey'], properties: { hostKey: hostKeySchema } },
     },
   },
   async (req, reply) => {

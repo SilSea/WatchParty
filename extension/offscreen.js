@@ -15,6 +15,7 @@ let monitorGain = null // host's own speakers only; viewers always get full volu
 let monitor = { volume: 1, muted: false }
 
 let videoPub = null
+let audioPub = null
 let qualitySetting = 'auto' // 'auto' or a key of Q.PRESETS
 let currentPreset = Q.AUTO_START
 let autoState = Q.initialAutoState()
@@ -45,6 +46,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     monitor = { ...monitor, ...msg.monitor }
     applyMonitor()
     sendResponse({ ok: true })
+  }
+  if (msg.type === 'switch') {
+    switchTab(msg.streamId).then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: err.message ?? String(err) }),
+    )
+    return true
   }
   if (msg.type === 'quality') {
     setQuality(msg.quality).then(() => sendResponse({ ok: true }), (err) => sendResponse({ ok: false, error: String(err) }))
@@ -78,34 +86,10 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor, qua
   currentPreset = qualitySetting === 'auto' ? Q.AUTO_START : qualitySetting
   autoState = Q.initialAutoState()
 
-  // Capture at the ceiling (1080p60); the encoder is then limited per preset, so quality can
-  // change live without re-capturing.
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
-    video: {
-      mandatory: {
-        chromeMediaSource: 'tab',
-        chromeMediaSourceId: streamId,
-        maxWidth: 1920,
-        maxHeight: 1080,
-        maxFrameRate: 60,
-      },
-    },
-  })
-
-  // Tab capture mutes the tab for the host; route the audio back to the speakers through a gain
-  // node so the host can turn their own sound down/off. The published track is the raw capture,
-  // so viewers are unaffected.
-  audioCtx = new AudioContext()
-  monitorGain = audioCtx.createGain()
-  audioCtx.createMediaStreamSource(stream).connect(monitorGain).connect(audioCtx.destination)
-  monitorGain.gain.value = 0
-  applyMonitor()
-
+  stream = await captureTab(streamId)
+  startMonitor(stream)
   const [videoTrack] = stream.getVideoTracks()
   const [audioTrack] = stream.getAudioTracks()
-  videoTrack.contentHint = 'motion' // favour smooth motion over sharp text
-  videoTrack.addEventListener('ended', () => notify('ended', { reason: 'การจับภาพแท็บหยุดลง (แท็บถูกปิดหรือ browser หยุดให้)' }))
 
   room = new Room({ adaptiveStream: false, dynacast: true })
   room
@@ -137,7 +121,7 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor, qua
   await applyPreset(currentPreset)
 
   if (audioTrack) {
-    await room.localParticipant.publishTrack(audioTrack, {
+    audioPub = await room.localParticipant.publishTrack(audioTrack, {
       name: 'tab-audio',
       source: Track.Source.ScreenShareAudio,
       audioPreset: AudioPresets.musicHighQualityStereo,
@@ -150,6 +134,69 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor, qua
   prevOut = null
   wasPaused = true
   statsTimer = setInterval(() => collectStats().catch(() => {}), STATS_EVERY_MS)
+}
+
+// Capture at the ceiling (1080p60); the encoder is then limited per preset, so quality can
+// change live without re-capturing.
+async function captureTab(streamId) {
+  const captured = await navigator.mediaDevices.getUserMedia({
+    audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
+    video: {
+      mandatory: {
+        chromeMediaSource: 'tab',
+        chromeMediaSourceId: streamId,
+        maxWidth: 1920,
+        maxHeight: 1080,
+        maxFrameRate: 60,
+      },
+    },
+  })
+  const [videoTrack] = captured.getVideoTracks()
+  videoTrack.contentHint = 'motion' // favour smooth motion over sharp text
+  // Only the live capture may end the party; tracks we stop ourselves (switch/stop) don't fire 'ended'.
+  videoTrack.addEventListener('ended', () => {
+    if (stream === captured) notify('ended', { reason: 'การจับภาพแท็บหยุดลง (แท็บถูกปิดหรือ browser หยุดให้)' })
+  })
+  return captured
+}
+
+// Tab capture mutes the tab for the host; route the audio back to the speakers through a gain
+// node so the host can turn their own sound down/off. The published track is the raw capture,
+// so viewers are unaffected.
+function startMonitor(captured) {
+  audioCtx?.close()
+  audioCtx = new AudioContext()
+  monitorGain = audioCtx.createGain()
+  monitorGain.gain.value = 0
+  if (captured.getAudioTracks().length) {
+    audioCtx.createMediaStreamSource(captured).connect(monitorGain).connect(audioCtx.destination)
+  }
+  applyMonitor()
+}
+
+/**
+ * Stream a different tab without leaving the room: swap the source of the published tracks
+ * (replaceTrack), so viewers keep their subscription. On failure the old tab keeps streaming.
+ */
+async function switchTab(streamId) {
+  if (!room || !videoPub?.track) throw new Error('ยังไม่ได้ stream')
+  const next = await captureTab(streamId) // throws -> nothing changed yet
+  const [videoTrack] = next.getVideoTracks()
+  const [audioTrack] = next.getAudioTracks()
+  try {
+    await videoPub.track.replaceTrack(videoTrack, { userProvidedTrack: true, stopProcessor: false })
+    if (audioTrack && audioPub?.track) await audioPub.track.replaceTrack(audioTrack, { userProvidedTrack: true })
+  } catch (err) {
+    next.getTracks().forEach((t) => t.stop())
+    throw err
+  }
+  const old = stream
+  stream = next
+  startMonitor(next)
+  old?.getTracks().forEach((t) => t.stop()) // releases the old tab (its sound comes back)
+  prevOut = null
+  await applyPreset(currentPreset) // keep the quality cap (scale depends on the new tab's size)
+  if (qualitySetting === 'auto') autoState = Q.resumeAuto(autoState)
 }
 
 /** Limit the encoder to a preset (resolution, fps, bitrate) without touching the capture. */
@@ -220,6 +267,7 @@ function stop() {
   clearInterval(statsTimer)
   statsTimer = null
   videoPub = null
+  audioPub = null
   const r = room
   room = null // so the Disconnected handler doesn't report a failure
   r?.disconnect()

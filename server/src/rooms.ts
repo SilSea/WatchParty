@@ -49,6 +49,10 @@ export class RoomStore {
     return a.length === b.length && timingSafeEqual(a, b)
   }
 
+  setTitle(room: Room, title: string): void {
+    room.title = title
+  }
+
   delete(code: string): void {
     this.#rooms.delete(code.toUpperCase())
   }

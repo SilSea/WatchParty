@@ -11,7 +11,7 @@
     <label for="name">ชื่อของคุณ</label>
     <input id="name" maxlength="40" placeholder="Host">
 
-    <label for="title">ชื่อห้อง (ไม่ใส่ = ใช้ชื่อแท็บ)</label>
+    <label for="title">ชื่อเรื่อง (ไม่ใส่ = ชื่อคลิป YouTube / ชื่อแท็บ)</label>
     <input id="title" maxlength="200">
 
     <details>
@@ -37,6 +37,19 @@
       <button id="copy">Copy</button>
     </div>
     <p class="muted"><span id="viewers">0</span> คนกำลังดู</p>
+    <p id="stream-tab" class="muted stream-tab"></p>
+    <button id="switch-tab" hidden>ย้าย stream มาแท็บนี้</button>
+    <form id="party-title-form" class="party-title" hidden>
+      <label for="party-title">ชื่อเรื่องที่เพื่อนเห็น</label>
+      <div class="row">
+        <input id="party-title" maxlength="200" autocomplete="off">
+        <button type="submit">ตั้ง</button>
+      </div>
+      <div class="title-meta">
+        <span id="title-mode" class="muted"></span>
+        <button id="party-title-auto" type="button" class="link-btn" hidden>ใช้ชื่อคลิป YouTube</button>
+      </div>
+    </form>
     <button id="open-chat">เปิดแชท</button>
     <button id="stop" class="danger">หยุด stream</button>
   </section>
@@ -57,11 +70,13 @@
   </div>
 
   <p id="error" class="error" hidden></p>
+  <p class="hint shortcut-hint">ทางลัด: Alt+Shift+S = stream / ย้ายมาแท็บนี้</p>
   <p id="version" class="version"></p>
 
   <script src="quality-presets.js"></script>
   <script src="quality-ui.js"></script>
   <script src="monitor.js"></script>
+  <script src="title-ui.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

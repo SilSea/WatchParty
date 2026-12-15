@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id)
 const DEFAULT_SERVER = 'http://localhost:3000'
 let windowId = null
+let currentTabId = null
 
 async function init() {
   $('version').textContent = `v${chrome.runtime.getManifest().version}`
@@ -11,6 +12,7 @@ async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   $('title').placeholder = tab?.title ?? ''
   windowId = tab?.windowId ?? null
+  currentTabId = tab?.id ?? null
 
   const { party } = await chrome.storage.session.get('party')
   render(party)
@@ -27,6 +29,8 @@ function render(party) {
     $('code').textContent = party.code
     $('link').value = party.viewerUrl
     $('viewers').textContent = party.viewers ?? 0
+    // Popup opened on another tab -> offer to move the stream here.
+    $('switch-tab').hidden = currentTabId == null || currentTabId === party.tabId
   }
 }
 
@@ -41,10 +45,22 @@ $('start').addEventListener('click', async () => {
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   if (!tab?.id) return
-  const title = $('title').value.trim() || tab.title || 'Watch Party'
+  const title = $('title').value.trim() // empty = auto (YouTube video title, else tab title)
 
   const res = await chrome.runtime.sendMessage({ target: 'background', type: 'start', tabId: tab.id, server, name, title })
   if (res?.error) render({ status: 'idle', error: res.error })
+})
+
+$('switch-tab').addEventListener('click', async () => {
+  $('switch-tab').disabled = true
+  $('switch-tab').textContent = 'กำลังย้าย…'
+  const res = await chrome.runtime.sendMessage({ target: 'background', type: 'switch', tabId: currentTabId })
+  $('switch-tab').disabled = false
+  $('switch-tab').textContent = 'ย้าย stream มาแท็บนี้'
+  if (res?.error) {
+    $('error').hidden = false
+    $('error').textContent = res.error
+  }
 })
 
 for (const id of ['stop', 'cancel']) {

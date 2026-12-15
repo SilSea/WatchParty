@@ -8,6 +8,18 @@
   <header>
     <div id="status" class="status idle">ยังไม่ได้เริ่ม stream</div>
     <div id="members" class="members"></div>
+    <div id="stream-tab" class="stream-tab"></div>
+    <form id="party-title-form" class="party-title" hidden>
+      <label for="party-title">ชื่อเรื่องที่เพื่อนเห็น</label>
+      <div class="row">
+        <input id="party-title" maxlength="200" autocomplete="off">
+        <button type="submit">ตั้ง</button>
+      </div>
+      <div class="title-meta">
+        <span id="title-mode" class="muted"></span>
+        <button id="party-title-auto" type="button" class="link-btn" hidden>ใช้ชื่อคลิป YouTube</button>
+      </div>
+    </form>
     <div id="stats" class="stats" hidden></div>
     <div class="quality">
       <span>คุณภาพภาพ</span>
@@ -28,6 +40,7 @@
   <script src="quality-presets.js"></script>
   <script src="quality-ui.js"></script>
   <script src="monitor.js"></script>
+  <script src="title-ui.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

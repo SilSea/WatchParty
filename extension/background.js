@@ -3,7 +3,11 @@
 //   party: status, room info, members, connection
 //   chat:  last MAX_CHAT_LOG messages (side panel renders it)
 
+importScripts('title-utils.js')
+const { youtubeTitle, cleanTitle } = WatchPartyTitle
+
 const MAX_CHAT_LOG = 100
+const TITLE_DEBOUNCE_MS = 1500 // YouTube updates the tab title a moment after navigating
 const IDLE = {
   status: 'idle', // idle | starting | live
   connection: 'connected', // connected | reconnecting
@@ -12,6 +16,9 @@ const IDLE = {
   viewerUrl: null,
   server: null,
   tabId: null,
+  tabTitle: null, // captured tab's title, shown to the host only
+  title: null, // party title viewers see
+  titleMode: 'auto', // auto: follow the YouTube video title | manual: host typed one
   name: null,
   members: [],
   viewers: 0,
@@ -92,7 +99,14 @@ async function startParty({ tabId, server, name, title }) {
   const current = await getState()
   if (current.status === 'live' || current.status === 'starting') throw new Error('กำลัง stream อยู่แล้ว')
 
-  await setState({ ...IDLE, status: 'starting', server, tabId, name })
+  const tab = await chrome.tabs.get(tabId).catch(() => null)
+  const typed = cleanTitle(title)
+  // Typed title -> manual. Otherwise follow YouTube, falling back to the tab title the host saw
+  // as the placeholder in the popup.
+  const titleMode = typed ? 'manual' : 'auto'
+  title = typed || youtubeTitle(tab) || cleanTitle(tab?.title) || 'Watch Party'
+
+  await setState({ ...IDLE, status: 'starting', server, tabId, name, title, titleMode, tabTitle: tab?.title ?? null })
   await chrome.storage.session.set({ chat: [] })
   try {
     let streamId
@@ -139,6 +153,56 @@ async function stopParty() {
   return await setState(IDLE)
 }
 
+/** Move the stream to another tab without leaving the room (viewers keep watching). */
+async function switchTab(tabId) {
+  const state = await getState()
+  if (state.status !== 'live') throw new Error('ยังไม่ได้ stream')
+  if (state.tabId === tabId) return state
+  let streamId
+  try {
+    // Allowed because the user just invoked us on this tab (popup or keyboard shortcut).
+    streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId })
+  } catch (err) {
+    throw new Error(friendlyCaptureError(err.message ?? String(err)))
+  }
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'switch', streamId })
+  if (!res?.ok) throw new Error(friendlyCaptureError(res?.error ?? 'ย้ายแท็บไม่สำเร็จ'))
+  const tab = await chrome.tabs.get(tabId).catch(() => null)
+  const next = await setState({ tabId, tabTitle: tab?.title ?? null, error: null })
+  await appendChat({ system: true, text: 'ย้าย stream มาแท็บใหม่แล้ว', ts: Date.now() })
+  if (next.titleMode === 'auto') await syncTitleFromTab(tab)
+  return getState()
+}
+
+/** Push a new party title to the server (-> LiveKit room metadata -> every viewer). */
+async function setTitle(title, mode) {
+  const state = await getState()
+  if (state.status !== 'live' && state.status !== 'starting') throw new Error('ยังไม่ได้ stream')
+  title = cleanTitle(title)
+  if (!title) throw new Error('ชื่อว่างไม่ได้')
+  if (title !== state.title) {
+    await api(state.server, `/api/rooms/${state.code}/title`, { hostKey: state.hostKey, title })
+    await appendChat({ system: true, text: `กำลังเล่น: ${title}`, ts: Date.now() })
+  }
+  return setState({ title, ...(mode ? { titleMode: mode } : {}) })
+}
+
+/** Auto mode: follow the YouTube video title. Non-YouTube tab titles are never sent automatically. */
+async function syncTitleFromTab(tab) {
+  const state = await getState()
+  if (state.status !== 'live' || state.titleMode !== 'auto' || tab?.id !== state.tabId) return
+  const title = youtubeTitle(tab)
+  if (title && title !== state.title) await setTitle(title).catch((err) => setState({ error: err.message }))
+}
+
+async function setAutoTitle() {
+  await setState({ titleMode: 'auto' })
+  const { tabId } = await getState()
+  const tab = await chrome.tabs.get(tabId).catch(() => null)
+  await syncTitleFromTab(tab)
+  return getState()
+}
+
 async function sendChat(text) {
   text = String(text ?? '').trim().slice(0, 500)
   if (!text) return { ok: false }
@@ -169,6 +233,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     stats: () => setState({ stats: msg.stats }),
     'chat-in': () => appendChat({ from: msg.from, text: msg.text, ts: msg.ts }),
     'chat-send': () => sendChat(msg.text),
+    switch: () => switchTab(msg.tabId),
+    'set-title': () => setTitle(msg.title, 'manual'),
+    'title-auto': () => setAutoTitle(),
     ended: async () => {
       if ((await getState()).status === 'idle') return
       await stopParty()
@@ -207,4 +274,35 @@ chrome.storage.local.onChanged.addListener(async (changes) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const state = await getState()
   if (state.status !== 'idle' && state.tabId === tabId) await stopParty()
+})
+
+// Follow the captured tab: its title for the host, and the YouTube video title in auto mode.
+// Tab titles/URLs are only visible to us for youtube.com (host permission), so other sites never leak.
+let titleTimer = null
+chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
+  if (!('title' in change) && !('url' in change)) return
+  const state = await getState()
+  if (state.status !== 'live' || state.tabId !== tabId) return
+  if (change.title) await setState({ tabTitle: change.title })
+  clearTimeout(titleTimer)
+  titleTimer = setTimeout(async () => {
+    const fresh = await chrome.tabs.get(tabId).catch(() => null)
+    await syncTitleFromTab(fresh)
+  }, TITLE_DEBOUNCE_MS)
+})
+
+// Keyboard shortcut (default Alt+Shift+S): start streaming this tab, or move the stream here.
+// A command counts as invoking the extension on the tab, so tab capture is allowed.
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== 'stream-this-tab' || !tab?.id) return
+  const state = await getState()
+  try {
+    if (state.status === 'live') await switchTab(tab.id)
+    else if (state.status === 'idle') {
+      const saved = await chrome.storage.local.get(['name', 'server'])
+      await startParty({ tabId: tab.id, server: saved.server ?? 'http://localhost:3000', name: saved.name || 'Host', title: '' })
+    }
+  } catch (err) {
+    await setState({ error: err.message ?? String(err) })
+  }
 })

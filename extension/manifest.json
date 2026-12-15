@@ -1,10 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Watch Party",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Stream a browser tab to friends through your own LiveKit server.",
   "minimum_chrome_version": "116",
   "permissions": ["tabCapture", "offscreen", "storage", "activeTab", "sidePanel"],
+  "host_permissions": ["https://www.youtube.com/*", "https://m.youtube.com/*", "https://music.youtube.com/*"],
+  "commands": {
+    "stream-this-tab": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Stream this tab (or move the running stream here)"
+    }
+  },
   "background": {
     "service_worker": "background.js"
   },

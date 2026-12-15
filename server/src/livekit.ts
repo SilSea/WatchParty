@@ -4,11 +4,12 @@ import { config } from './config.ts'
 
 const svc = new RoomServiceClient(config.livekitApiUrl, config.livekitApiKey, config.livekitApiSecret)
 
-export async function createLiveKitRoom(name: string): Promise<void> {
+export async function createLiveKitRoom(name: string, title: string): Promise<void> {
   await svc.createRoom({
     name,
     emptyTimeout: 10 * 60,
     maxParticipants: config.maxViewers + 1, // + host
+    metadata: JSON.stringify({ title }),
   })
 }
 
@@ -16,6 +17,11 @@ export async function createLiveKitRoom(name: string): Promise<void> {
 export async function countViewers(name: string): Promise<number> {
   const participants = await svc.listParticipants(name)
   return participants.filter((p) => !p.identity.startsWith('host-')).length
+}
+
+/** Room metadata reaches every participant live (RoomMetadataChanged) and late joiners on connect. */
+export async function setLiveKitRoomTitle(name: string, title: string): Promise<void> {
+  await svc.updateRoomMetadata(name, JSON.stringify({ title }))
 }
 
 export async function deleteLiveKitRoom(name: string): Promise<void> {

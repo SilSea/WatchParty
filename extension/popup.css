@@ -27,3 +27,9 @@ details select { margin-bottom: 4px; }
 .quality-row { margin-top: 12px; padding-top: 10px; border-top: 1px solid #262b36; display: grid; gap: 4px; }
 .quality-row label { color: #8a93a6; margin: 0; }
 .quality-row + .monitor { border-top: 0; margin-top: 6px; padding-top: 0; }
+.stream-tab { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px 0; }
+.party-title { margin-top: 10px; display: grid; gap: 4px; }
+.party-title label { margin: 0; }
+.title-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; }
+.link-btn { background: none; border: 0; color: #7aa2ff; padding: 0; width: auto; font-size: 12px; cursor: pointer; }
+.shortcut-hint { margin-top: 6px; }

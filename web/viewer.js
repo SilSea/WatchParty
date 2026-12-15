@@ -83,6 +83,12 @@ async function join(name) {
       if (isHost(p)) showWaiting('host หลุดออกจากห้อง รอ host กลับมา…')
     })
     .on(RoomEvent.DataReceived, onData)
+    .on(RoomEvent.RoomMetadataChanged, (metadata) => {
+      const title = titleFromMetadata(metadata)
+      if (!title || title === $('title').textContent) return
+      setTitle(title)
+      system(`กำลังเล่น: ${title}`)
+    })
     .on(RoomEvent.AudioPlaybackStatusChanged, updateUnmute)
     .on(RoomEvent.VideoPlaybackStatusChanged, updateUnmute)
     .on(RoomEvent.Reconnecting, () => system('การเชื่อมต่อหลุด กำลังต่อใหม่…'))
@@ -102,7 +108,7 @@ async function join(name) {
   } catch (err) {
     throw new Error(`เชื่อมต่อห้องไม่สำเร็จ (${err.message ?? err})`)
   }
-  $('title').textContent = info.title
+  setTitle(titleFromMetadata(room.metadata) ?? info.title)
   $('room-code').textContent = info.code
   setAvatar($('me-avatar'), name)
   $('join').hidden = true
@@ -124,6 +130,21 @@ async function join(name) {
       if (pub.track) onTrackSubscribed(pub.track)
     }
   }
+}
+
+// The host can rename the party live; the server keeps the title in LiveKit room metadata.
+function titleFromMetadata(metadata) {
+  try {
+    const title = JSON.parse(metadata || '{}').title
+    return typeof title === 'string' && title.trim() ? title.slice(0, 200) : null
+  } catch {
+    return null
+  }
+}
+
+function setTitle(title) {
+  $('title').textContent = title
+  document.title = `${title} · Watch Party`
 }
 
 function onTrackSubscribed(track) {
