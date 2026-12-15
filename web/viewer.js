@@ -83,7 +83,8 @@ async function join(name) {
       if (isHost(p)) showWaiting('host หลุดออกจากห้อง รอ host กลับมา…')
     })
     .on(RoomEvent.DataReceived, onData)
-    .on(RoomEvent.AudioPlaybackStatusChanged, () => { $('unmute').hidden = room.canPlaybackAudio })
+    .on(RoomEvent.AudioPlaybackStatusChanged, updateUnmute)
+    .on(RoomEvent.VideoPlaybackStatusChanged, updateUnmute)
     .on(RoomEvent.Reconnecting, () => system('การเชื่อมต่อหลุด กำลังต่อใหม่…'))
     .on(RoomEvent.Reconnected, () => system('ต่อกลับมาแล้ว'))
     .on(RoomEvent.Disconnected, (reason) => {
@@ -101,9 +102,6 @@ async function join(name) {
   } catch (err) {
     throw new Error(`เชื่อมต่อห้องไม่สำเร็จ (${err.message ?? err})`)
   }
-  // We're inside the submit click, so this satisfies the autoplay policy.
-  await room.startAudio().catch(() => {})
-
   $('title').textContent = info.title
   $('room-code').textContent = info.code
   setAvatar($('me-avatar'), name)
@@ -113,6 +111,12 @@ async function join(name) {
   updateHost()
   system(`เข้าห้อง ${info.code} แล้ว`)
   showControls()
+
+  // Unlock audio without awaiting: if the browser's autoplay policy doesn't allow sound yet,
+  // startAudio() can stay pending forever (AudioContext.resume() waits for a gesture), which used
+  // to freeze the join here. If playback stays blocked, the unmute button is the fallback.
+  room.startAudio().catch(() => {}).finally(updateUnmute)
+  setTimeout(updateUnmute, 1500)
 
   // Tracks published before we joined.
   for (const p of room.remoteParticipants.values()) {
@@ -281,9 +285,17 @@ $('pip-btn').addEventListener('click', async () => {
   } catch { /* no video yet */ }
 })
 
+// Show the "click to play" button while the browser blocks audio or the video element is stuck paused.
+function updateUnmute() {
+  if (!room) return
+  const videoStuck = !!video.srcObject && video.paused
+  $('unmute').hidden = room.canPlaybackAudio && room.canPlaybackVideo && !videoStuck
+}
+
 $('unmute').addEventListener('click', async () => {
-  await room?.startAudio()
-  $('unmute').hidden = room?.canPlaybackAudio ?? true
+  // This click is a fresh user gesture: everything below is allowed now.
+  await Promise.allSettled([room?.startAudio(), room?.startVideo?.(), video.play()])
+  updateUnmute()
 })
 
 // Auto-hide controls + cursor after 3s without mouse movement (stay visible while waiting).
