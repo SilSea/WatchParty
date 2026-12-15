@@ -12,6 +12,12 @@ export async function createLiveKitRoom(name: string): Promise<void> {
   })
 }
 
+/** Viewers currently in the room (everyone except the host). */
+export async function countViewers(name: string): Promise<number> {
+  const participants = await svc.listParticipants(name)
+  return participants.filter((p) => !p.identity.startsWith('host-')).length
+}
+
 export async function deleteLiveKitRoom(name: string): Promise<void> {
   try {
     await svc.deleteRoom(name)

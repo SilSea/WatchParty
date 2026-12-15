@@ -1,13 +1,16 @@
 const $ = (id) => document.getElementById(id)
 const DEFAULT_SERVER = 'http://localhost:3000'
+let windowId = null
 
 async function init() {
+  $('version').textContent = `v${chrome.runtime.getManifest().version}`
   const saved = await chrome.storage.local.get(['name', 'server'])
   $('name').value = saved.name ?? ''
   $('server').value = saved.server ?? DEFAULT_SERVER
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   $('title').placeholder = tab?.title ?? ''
+  windowId = tab?.windowId ?? null
 
   const { party } = await chrome.storage.session.get('party')
   render(party)
@@ -49,6 +52,12 @@ for (const id of ['stop', 'cancel']) {
     chrome.runtime.sendMessage({ target: 'background', type: 'stop' })
   })
 }
+
+// Must call sidePanel.open synchronously inside the click (user gesture), so windowId is preloaded.
+$('open-chat').addEventListener('click', () => {
+  if (windowId == null) return
+  chrome.sidePanel.open({ windowId }).then(() => window.close(), (err) => render({ status: 'live', error: err.message }))
+})
 
 $('copy').addEventListener('click', async () => {
   await navigator.clipboard.writeText($('link').value)

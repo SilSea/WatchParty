@@ -4,7 +4,7 @@ import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { config } from './config.ts'
 import { RoomStore } from './rooms.ts'
-import { createLiveKitRoom, deleteLiveKitRoom, makeToken } from './livekit.ts'
+import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken } from './livekit.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const webDir = path.resolve(here, '../../web')
@@ -82,6 +82,14 @@ app.post<{ Params: { code: string }; Body: { name: string } }>(
   async (req, reply) => {
     const room = rooms.get(req.params.code)
     if (!room) return reply.code(404).send({ error: 'Room not found' })
+    let viewers: number
+    try {
+      viewers = await countViewers(room.code)
+    } catch (err) {
+      req.log.error(err, 'LiveKit listParticipants failed')
+      return reply.code(502).send({ error: 'Cannot reach LiveKit server' })
+    }
+    if (viewers >= config.maxViewers) return reply.code(409).send({ error: 'Room is full' })
     return {
       code: room.code,
       title: room.title,
@@ -111,7 +119,13 @@ app.post<{ Params: { code: string }; Body: { hostKey: string } }>(
 )
 
 // Viewer page + its assets.
-await app.register(fastifyStatic, { root: webDir, prefix: '/' })
+// no-cache = always revalidate (ETag), so friends never run a stale viewer.js after an update.
+await app.register(fastifyStatic, {
+  root: webDir,
+  prefix: '/',
+  cacheControl: false,
+  setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+})
 await app.register(fastifyStatic, { root: vendorDir, prefix: '/vendor/', decorateReply: false })
 app.get('/r/:code', (_req, reply) => reply.sendFile('index.html'))
 

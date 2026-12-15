@@ -2,6 +2,9 @@
 // (Service workers cannot use getUserMedia or WebRTC.)
 
 const { Room, RoomEvent, Track, AudioPresets } = LivekitClient
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+const MAX_CHAT = 500
 
 let room = null
 let stream = null
@@ -20,7 +23,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     stop()
     sendResponse({ ok: true })
   }
+  if (msg.type === 'chat-send') {
+    sendChat(msg.text).then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: err.message ?? String(err) }),
+    )
+    return true
+  }
 })
+
+async function sendChat(text) {
+  if (!room) throw new Error('Not connected')
+  const payload = encoder.encode(JSON.stringify({ t: 'chat', text: String(text).slice(0, MAX_CHAT) }))
+  await room.localParticipant.publishData(payload, { reliable: true })
+}
+
+function onData(payload, participant) {
+  let msg
+  try { msg = JSON.parse(decoder.decode(payload)) } catch { return }
+  if (msg?.t !== 'chat' || typeof msg.text !== 'string') return
+  notify('chat-in', { from: participant?.name || participant?.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
+}
 
 async function start({ streamId, token, livekitUrl }) {
   stream = await navigator.mediaDevices.getUserMedia({
@@ -43,14 +66,17 @@ async function start({ streamId, token, livekitUrl }) {
   const [videoTrack] = stream.getVideoTracks()
   const [audioTrack] = stream.getAudioTracks()
   videoTrack.contentHint = 'motion' // favour smooth motion over sharp text
-  videoTrack.addEventListener('ended', () => notify('ended', { reason: 'Tab capture stopped' }))
+  videoTrack.addEventListener('ended', () => notify('ended', { reason: 'การจับภาพแท็บหยุดลง (แท็บถูกปิดหรือ browser หยุดให้)' }))
 
   room = new Room({ adaptiveStream: false, dynacast: true })
   room
-    .on(RoomEvent.ParticipantConnected, reportViewers)
-    .on(RoomEvent.ParticipantDisconnected, reportViewers)
+    .on(RoomEvent.ParticipantConnected, reportMembers)
+    .on(RoomEvent.ParticipantDisconnected, reportMembers)
+    .on(RoomEvent.DataReceived, onData)
+    .on(RoomEvent.Reconnecting, () => notify('connection', { state: 'reconnecting' }))
+    .on(RoomEvent.Reconnected, () => notify('connection', { state: 'connected' }))
     .on(RoomEvent.Disconnected, () => {
-      if (room) notify('ended', { reason: 'Disconnected from LiveKit' })
+      if (room) notify('ended', { reason: 'หลุดจาก LiveKit และต่อกลับไม่ได้' })
     })
 
   await room.connect(livekitUrl, token, { autoSubscribe: false })
@@ -79,7 +105,7 @@ async function start({ streamId, token, livekitUrl }) {
     })
   }
 
-  reportViewers()
+  reportMembers()
 }
 
 function stop() {
@@ -92,9 +118,10 @@ function stop() {
   audioCtx = null
 }
 
-function reportViewers() {
+function reportMembers() {
   if (!room) return
-  notify('viewers', { count: room.remoteParticipants.size })
+  const members = [...room.remoteParticipants.values()].map((p) => ({ identity: p.identity, name: p.name || p.identity }))
+  notify('members', { members })
 }
 
 function notify(type, data = {}) {

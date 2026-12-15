@@ -14,7 +14,7 @@ Host (extension) --WebRTC--> LiveKit SFU --WebRTC--> Friends (web page)
 | `docker-compose.yml`, `livekit.yaml` | LiveKit SFU |
 | `server/` | Token API (create / join / close rooms) + serves the viewer page |
 | `web/` | Viewer page (`/r/<code>`) |
-| `extension/` | Chrome MV3 extension for the host (tab capture -> LiveKit) |
+| `extension/` | Chrome MV3 extension for the host: popup (start/stop), offscreen (tab capture -> LiveKit), side panel (chat) |
 
 ## Run locally
 
@@ -35,6 +35,6 @@ npm test                      # API smoke test (needs both running)
 - [x] Step 2: Token API
 - [x] Step 3: Viewer page
 - [x] Step 4: Extension (tab capture + publish)
-- [ ] Step 5: Chat
-- [ ] Step 6: Edge cases
+- [x] Step 5: Chat (viewer page + host side panel)
+- [x] Step 6: Edge cases (room full, host leaves, room closed, friendly errors)
 - [ ] Step 7: Expose to the internet

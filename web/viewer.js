@@ -1,4 +1,10 @@
-const { Room, RoomEvent, Track } = LivekitClient
+const { Room, RoomEvent, Track, DisconnectReason } = LivekitClient
+const WAITING_TEXT = 'รอ host เริ่ม stream…'
+const JOIN_ERRORS = {
+  404: 'ไม่พบห้องนี้ หรือห้องปิดไปแล้ว',
+  409: 'ห้องเต็มแล้ว',
+  502: 'Server มีปัญหา (ต่อ LiveKit ไม่ได้) ลองใหม่อีกครั้ง',
+}
 
 const $ = (id) => document.getElementById(id)
 const code = location.pathname.split('/').filter(Boolean).pop()?.toUpperCase() ?? ''
@@ -44,7 +50,7 @@ async function join(name) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name }),
   })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'เข้าห้องไม่ได้')
+  if (!res.ok) throw new Error(JOIN_ERRORS[res.status] ?? `เข้าห้องไม่ได้ (${res.status})`)
   const info = await res.json()
 
   room = new Room({ adaptiveStream: true, dynacast: true })
@@ -52,20 +58,33 @@ async function join(name) {
     .on(RoomEvent.TrackSubscribed, onTrackSubscribed)
     .on(RoomEvent.TrackUnsubscribed, (track) => {
       track.detach()
-      if (track.kind === Track.Kind.Video) $('waiting').hidden = false
+      if (track.kind === Track.Kind.Video) showWaiting(WAITING_TEXT)
     })
-    .on(RoomEvent.ParticipantConnected, (p) => { system(`${p.name} เข้าห้อง`); updateCount() })
-    .on(RoomEvent.ParticipantDisconnected, (p) => { system(`${p.name} ออกจากห้อง`); updateCount() })
+    .on(RoomEvent.ParticipantConnected, (p) => { system(`${displayName(p)} เข้าห้อง`); updateCount() })
+    .on(RoomEvent.ParticipantDisconnected, (p) => {
+      system(`${displayName(p)} ออกจากห้อง`)
+      updateCount()
+      if (isHost(p)) showWaiting('host หลุดออกจากห้อง รอ host กลับมา…')
+    })
     .on(RoomEvent.DataReceived, onData)
     .on(RoomEvent.AudioPlaybackStatusChanged, () => { $('unmute').hidden = room.canPlaybackAudio })
     .on(RoomEvent.Reconnecting, () => system('การเชื่อมต่อหลุด กำลังต่อใหม่…'))
     .on(RoomEvent.Reconnected, () => system('ต่อกลับมาแล้ว'))
-    .on(RoomEvent.Disconnected, () => {
-      $('waiting').hidden = false
-      $('waiting').textContent = 'หลุดจากห้อง หรือ host ปิดห้องแล้ว'
+    .on(RoomEvent.Disconnected, (reason) => {
+      const text = reason === DisconnectReason.ROOM_DELETED
+        ? 'host ปิดห้องแล้ว'
+        : 'หลุดจากห้อง — โหลดหน้าใหม่เพื่อเข้าอีกครั้ง'
+      showWaiting(text)
+      system(text)
+      $('chat-input').disabled = true
+      $('chat-form').querySelector('button').disabled = true
     })
 
-  await room.connect(info.livekitUrl, info.token)
+  try {
+    await room.connect(info.livekitUrl, info.token)
+  } catch (err) {
+    throw new Error(`เชื่อมต่อห้องไม่สำเร็จ (${err.message ?? err})`)
+  }
   // We're inside the submit click, so this satisfies the autoplay policy.
   await room.startAudio().catch(() => {})
 
@@ -87,15 +106,24 @@ function onTrackSubscribed(track) {
   if (track.kind === Track.Kind.Video) {
     track.attach($('video'))
     $('waiting').hidden = true
+    $('waiting').textContent = WAITING_TEXT
   } else if (track.kind === Track.Kind.Audio) {
     track.attach($('video'))
     $('video').volume = Number($('volume').value)
   }
 }
 
+const isHost = (p) => p?.identity?.startsWith('host-') ?? false
+const displayName = (p) => `${p?.name || '?'}${isHost(p) ? ' (host)' : ''}`
+
+function showWaiting(text) {
+  $('waiting').textContent = text
+  $('waiting').hidden = false
+}
+
 function updateCount() {
   if (!room) return
-  const viewers = [...room.remoteParticipants.values()].filter((p) => !p.identity.startsWith('host-')).length + 1
+  const viewers = [...room.remoteParticipants.values()].filter((p) => !isHost(p)).length + 1
   $('count').textContent = `${viewers} คนดูอยู่`
 }
 
@@ -104,17 +132,22 @@ function onData(payload, participant) {
   let msg
   try { msg = JSON.parse(decoder.decode(payload)) } catch { return }
   if (msg?.t === 'chat' && typeof msg.text === 'string') {
-    addMessage(participant?.name ?? '?', msg.text.slice(0, 500))
+    addMessage(displayName(participant), msg.text.slice(0, 500))
   }
 }
 
 $('chat-form').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const text = $('chat-input').value.trim()
+  const text = $('chat-input').value.trim().slice(0, 500)
   if (!text || !room) return
   $('chat-input').value = ''
-  await room.localParticipant.publishData(encoder.encode(JSON.stringify({ t: 'chat', text })), { reliable: true })
-  addMessage(room.localParticipant.name ?? 'ฉัน', text)
+  try {
+    await room.localParticipant.publishData(encoder.encode(JSON.stringify({ t: 'chat', text })), { reliable: true })
+    addMessage(room.localParticipant.name || 'ฉัน', text)
+  } catch {
+    $('chat-input').value = text
+    system('ส่งข้อความไม่สำเร็จ')
+  }
 })
 
 function addMessage(who, text) {
