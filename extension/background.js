@@ -15,6 +15,7 @@ const IDLE = {
   name: null,
   members: [],
   viewers: 0,
+  stats: null,
   error: null,
 }
 
@@ -105,7 +106,7 @@ async function startParty({ tabId, server, name, title }) {
     await setState({ code: room.code, hostKey: room.hostKey, viewerUrl: room.viewerUrl })
 
     await ensureOffscreen()
-    const { monitor } = await chrome.storage.local.get('monitor')
+    const { monitor, quality = 'auto', codec = 'auto' } = await chrome.storage.local.get(['monitor', 'quality', 'codec'])
     const res = await chrome.runtime.sendMessage({
       target: 'offscreen',
       type: 'start',
@@ -113,6 +114,8 @@ async function startParty({ tabId, server, name, title }) {
       token: room.token,
       livekitUrl: room.livekitUrl,
       monitor,
+      quality,
+      codec,
     })
     if (!res?.ok) throw new Error(res?.error ?? 'Capture failed')
 
@@ -163,6 +166,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     stop: () => stopParty(),
     members: () => updateMembers(msg.members ?? []),
     connection: () => setState({ connection: msg.state }),
+    stats: () => setState({ stats: msg.stats }),
     'chat-in': () => appendChat({ from: msg.from, text: msg.text, ts: msg.ts }),
     'chat-send': () => sendChat(msg.text),
     ended: async () => {
@@ -185,12 +189,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!offscreen.length) await stopParty()
 })()
 
-// Host's own speaker volume (popup / side panel write it; the offscreen document can't read storage).
+// Live settings written by popup / side panel; the offscreen document can't read storage, so forward.
+// (Codec changes apply on the next start: switching codec needs a re-publish.)
 chrome.storage.local.onChanged.addListener(async (changes) => {
-  if (!changes.monitor) return
+  if (!changes.monitor && !changes.quality) return
   const offscreen = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
-  if (offscreen.length) {
+  if (!offscreen.length) return
+  if (changes.monitor) {
     await chrome.runtime.sendMessage({ target: 'offscreen', type: 'monitor', monitor: changes.monitor.newValue }).catch(() => {})
+  }
+  if (changes.quality) {
+    await chrome.runtime.sendMessage({ target: 'offscreen', type: 'quality', quality: changes.quality.newValue }).catch(() => {})
   }
 })
 

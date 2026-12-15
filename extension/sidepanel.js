@@ -15,11 +15,48 @@ function renderParty(party) {
     el.className = 'status idle'
     el.textContent = status === 'starting' ? 'กำลังเริ่ม…' : 'ยังไม่ได้เริ่ม stream — เริ่มจากปุ่มใน popup'
   }
+  renderStats(live ? party.stats : null)
   $('members').replaceChildren(
     ...(live ? party.members ?? [] : []).map((m) => Object.assign(document.createElement('span'), { textContent: m.name })),
   )
   $('chat-input').disabled = !live
   $('chat-form').querySelector('button').disabled = !live
+}
+
+// e.g. "ส่ง 1080p · 30 fps (ต้นทาง 30) · 5.8 Mbps · H264 hardware · อัตโนมัติ" + a warning line when limited.
+function renderStats(s) {
+  const el = $('stats')
+  el.hidden = !s
+  if (!s) return
+  if (s.paused) {
+    el.replaceChildren('ยังไม่มีคนดู — พักการ encode ไว้')
+    return
+  }
+  const enc = s.hardware === true ? 'hardware' : s.hardware === false ? 'software (CPU)' : ''
+  const parts = [
+    `ส่ง ${s.height || '?'}p · ${s.sendFps} fps (ต้นทาง ${s.sourceFps})`,
+    s.kbps != null ? `${(s.kbps / 1000).toFixed(1)} Mbps` : null,
+    [s.codec?.toUpperCase(), enc].filter(Boolean).join(' '),
+    s.auto ? `อัตโนมัติ: ${WatchPartyQuality.PRESETS[s.preset]?.label ?? s.preset}` : null,
+  ].filter(Boolean)
+  const line = document.createElement('div')
+  line.textContent = parts.join(' · ')
+  const hint = document.createElement('div')
+  const expected = Math.min(WatchPartyQuality.PRESETS[s.preset]?.fps ?? 30, s.sourceFps || 30)
+  if (s.limit === 'cpu') {
+    hint.className = 'warn'
+    hint.textContent = 'เครื่องเริ่ม encode ไม่ทัน (CPU) — ลองลดคุณภาพ หรือใช้ H.264'
+  } else if (s.limit === 'bandwidth') {
+    hint.className = 'warn'
+    hint.textContent = 'เน็ตขาออกไม่พอ — ลองลดคุณภาพ'
+  } else if (s.sourceFps > 0 && s.sourceFps < 20 && expected >= 15) {
+    hint.className = 'warn'
+    hint.textContent = 'browser จับภาพแท็บได้น้อย — ให้แท็บที่ stream มองเห็นได้ อย่าย่อหรือให้หน้าต่างอื่นบัง'
+  } else if (expected >= 15 && s.sendFps >= expected * 0.8) {
+    hint.className = 'ok'
+    hint.textContent = 'ลื่นดี'
+  }
+  el.replaceChildren(line, ...(hint.textContent ? [hint] : []))
 }
 
 // Log is capped at 100 entries, so re-rendering it whole is cheap and avoids diffing bugs.

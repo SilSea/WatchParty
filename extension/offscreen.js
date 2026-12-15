@@ -2,15 +2,25 @@
 // (Service workers cannot use getUserMedia or WebRTC.)
 
 const { Room, RoomEvent, Track, AudioPresets } = LivekitClient
+const Q = WatchPartyQuality
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const MAX_CHAT = 500
+const STATS_EVERY_MS = 2000
 
 let room = null
 let stream = null
 let audioCtx = null
 let monitorGain = null // host's own speakers only; viewers always get full volume
 let monitor = { volume: 1, muted: false }
+
+let videoPub = null
+let qualitySetting = 'auto' // 'auto' or a key of Q.PRESETS
+let currentPreset = Q.AUTO_START
+let autoState = Q.initialAutoState()
+let statsTimer = null
+let prevOut = null
+let wasPaused = true
 
 function applyMonitor() {
   if (!monitorGain || !audioCtx) return
@@ -36,6 +46,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     applyMonitor()
     sendResponse({ ok: true })
   }
+  if (msg.type === 'quality') {
+    setQuality(msg.quality).then(() => sendResponse({ ok: true }), (err) => sendResponse({ ok: false, error: String(err) }))
+    return true
+  }
   if (msg.type === 'chat-send') {
     sendChat(msg.text).then(
       () => sendResponse({ ok: true }),
@@ -58,8 +72,14 @@ function onData(payload, participant) {
   notify('chat-in', { from: participant?.name || participant?.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
 }
 
-async function start({ streamId, token, livekitUrl, monitor: initialMonitor }) {
+async function start({ streamId, token, livekitUrl, monitor: initialMonitor, quality, codec }) {
   if (initialMonitor) monitor = { ...monitor, ...initialMonitor }
+  qualitySetting = quality === 'auto' || Q.PRESETS[quality] ? quality : 'auto'
+  currentPreset = qualitySetting === 'auto' ? Q.AUTO_START : qualitySetting
+  autoState = Q.initialAutoState()
+
+  // Capture at the ceiling (1080p60); the encoder is then limited per preset, so quality can
+  // change live without re-capturing.
   stream = await navigator.mediaDevices.getUserMedia({
     audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
     video: {
@@ -68,7 +88,7 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor }) {
         chromeMediaSourceId: streamId,
         maxWidth: 1920,
         maxHeight: 1080,
-        maxFrameRate: 30,
+        maxFrameRate: 60,
       },
     },
   })
@@ -101,18 +121,20 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor }) {
   await room.connect(livekitUrl, token, { autoSubscribe: false })
 
   // ScreenShare tracks read `screenShareEncoding`, NOT `videoEncoding`; without it livekit-client
-  // falls back to its screen-share preset (2.5 Mbps @ 15 fps), which looks blurry and choppy for video.
-  // Single layer (no simulcast): small friend groups all want full quality, and the host
-  // only has to encode once, which keeps CPU free for 30 fps.
-  const encoding = { maxBitrate: 6_000_000, maxFramerate: 30 }
-  await room.localParticipant.publishTrack(videoTrack, {
+  // falls back to its screen-share preset (2.5 Mbps @ 15 fps). Single layer (no simulcast): the
+  // host encodes once. H.264 by default so Windows/macOS can use the GPU's hardware encoder.
+  const preset = Q.PRESETS[currentPreset]
+  const encoding = { maxBitrate: preset.bitrate, maxFramerate: preset.fps }
+  videoPub = await room.localParticipant.publishTrack(videoTrack, {
     name: 'tab-video',
     source: Track.Source.ScreenShare,
     simulcast: false,
+    videoCodec: Q.pickCodec(codec, navigator.userAgentData?.platform ?? navigator.platform),
     screenShareEncoding: encoding,
     videoEncoding: encoding,
     degradationPreference: 'maintain-framerate',
   })
+  await applyPreset(currentPreset)
 
   if (audioTrack) {
     await room.localParticipant.publishTrack(audioTrack, {
@@ -125,9 +147,79 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor }) {
   }
 
   reportMembers()
+  prevOut = null
+  wasPaused = true
+  statsTimer = setInterval(() => collectStats().catch(() => {}), STATS_EVERY_MS)
+}
+
+/** Limit the encoder to a preset (resolution, fps, bitrate) without touching the capture. */
+async function applyPreset(name) {
+  const preset = Q.PRESETS[name]
+  const sender = videoPub?.track?.sender
+  if (!preset || !sender) return
+  currentPreset = name
+  const params = sender.getParameters()
+  if (!params.encodings?.length) return
+  const sourceHeight = videoPub.track.mediaStreamTrack.getSettings().height ?? preset.height
+  const enc = params.encodings[0] // keep `active` as LiveKit (dynacast) set it
+  enc.maxBitrate = preset.bitrate
+  enc.maxFramerate = preset.fps
+  enc.scaleResolutionDownBy = Q.scaleFor(sourceHeight, preset)
+  await sender.setParameters(params)
+}
+
+async function setQuality(quality) {
+  if (quality === 'auto') {
+    qualitySetting = 'auto'
+    autoState = { ...Q.initialAutoState(), preset: Q.AUTO_LADDER.includes(currentPreset) ? currentPreset : Q.AUTO_START }
+    await applyPreset(autoState.preset)
+  } else if (Q.PRESETS[quality]) {
+    qualitySetting = quality
+    await applyPreset(quality)
+  }
+}
+
+async function collectStats() {
+  const sender = videoPub?.track?.sender
+  if (!room || !sender) return
+  const report = await sender.getStats()
+  let out, source
+  report.forEach((s) => {
+    if (s.type === 'outbound-rtp' && s.kind === 'video') out = s
+    if (s.type === 'media-source' && s.kind === 'video') source = s
+  })
+  if (!out) return
+  const codec = out.codecId ? report.get(out.codecId) : null
+  const kbps = prevOut ? Math.round(((out.bytesSent - prevOut.bytesSent) * 8) / (out.timestamp - prevOut.timestamp)) : null
+  prevOut = out
+
+  // With no viewers LiveKit pauses encoding (dynacast): nothing to measure.
+  const paused = out.active === false || room.remoteParticipants.size === 0
+  const sample = {
+    sendFps: Math.round(out.framesPerSecond ?? 0),
+    sourceFps: Math.round(source?.framesPerSecond ?? 0),
+    width: out.frameWidth ?? 0,
+    height: out.frameHeight ?? 0,
+    kbps,
+    limit: out.qualityLimitationReason ?? 'none',
+    codec: codec?.mimeType?.split('/')[1] ?? '',
+    encoder: out.encoderImplementation ?? '',
+    hardware: typeof out.powerEfficientEncoder === 'boolean' ? out.powerEfficientEncoder : null,
+  }
+
+  if (paused) wasPaused = true
+  else if (wasPaused) { wasPaused = false; autoState = Q.resumeAuto(autoState) }
+  if (qualitySetting === 'auto' && !paused) {
+    autoState = Q.autoStep(autoState, sample)
+    if (autoState.preset !== currentPreset) await applyPreset(autoState.preset)
+  }
+  notify('stats', { stats: { ...sample, paused, preset: currentPreset, auto: qualitySetting === 'auto' } })
 }
 
 function stop() {
+  clearInterval(statsTimer)
+  statsTimer = null
+  videoPub = null
   const r = room
   room = null // so the Disconnected handler doesn't report a failure
   r?.disconnect()

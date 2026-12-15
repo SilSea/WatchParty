@@ -15,9 +15,11 @@
     <input id="title" maxlength="200">
 
     <details>
-      <summary>Server</summary>
+      <summary>ขั้นสูง</summary>
       <label for="server">Server URL</label>
       <input id="server" placeholder="http://localhost:3000">
+      <label for="codec">Codec (มีผลตอนเริ่ม stream)</label>
+      <select id="codec"></select>
     </details>
 
     <button id="start">เริ่ม stream แท็บนี้</button>
@@ -39,6 +41,11 @@
     <button id="stop" class="danger">หยุด stream</button>
   </section>
 
+  <div class="quality-row">
+    <label for="quality">คุณภาพภาพ</label>
+    <select id="quality"></select>
+  </div>
+
   <div class="monitor">
     <span class="monitor-title">เสียงฝั่งฉัน</span>
     <div class="row">
@@ -52,6 +59,8 @@
   <p id="error" class="error" hidden></p>
   <p id="version" class="version"></p>
 
+  <script src="quality-presets.js"></script>
+  <script src="quality-ui.js"></script>
   <script src="monitor.js"></script>
   <script src="popup.js"></script>
 </body>

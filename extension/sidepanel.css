@@ -30,3 +30,8 @@ button:disabled, input:disabled { opacity: 0.4; cursor: not-allowed; }
 .monitor input[type="range"] { flex: 1; padding: 0; accent-color: #6c8cff; }
 .monitor .icon-btn { background: transparent; border-color: #262b36; padding: 2px 6px; }
 #monitor-label { min-width: 64px; text-align: right; font-size: 12px; }
+.quality { display: flex; align-items: center; gap: 6px; color: #8a93a6; }
+.quality select { flex: 1; font: inherit; color: #e8eaf0; background: #0f1115; border: 1px solid #262b36; border-radius: 6px; padding: 4px 6px; }
+.stats { font-size: 12px; color: #8a93a6; font-variant-numeric: tabular-nums; }
+.stats .warn { color: #f5a623; }
+.stats .ok { color: #3ecf8e; }
