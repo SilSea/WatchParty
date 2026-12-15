@@ -14,7 +14,10 @@ $('name').value = localStorage.getItem('wp-name') ?? ''
 fetch(`/api/rooms/${code}`)
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error('ไม่พบห้องนี้ หรือห้องปิดไปแล้ว'))))
   .then((info) => { $('join-title').textContent = info.title })
-  .catch((err) => showJoinError(err.message))
+  .catch((err) => {
+    showJoinError(err.message)
+    $('join-form').querySelector('button').disabled = true
+  })
 
 $('join-form').addEventListener('submit', async (e) => {
   e.preventDefault()
@@ -55,6 +58,8 @@ async function join(name) {
     .on(RoomEvent.ParticipantDisconnected, (p) => { system(`${p.name} ออกจากห้อง`); updateCount() })
     .on(RoomEvent.DataReceived, onData)
     .on(RoomEvent.AudioPlaybackStatusChanged, () => { $('unmute').hidden = room.canPlaybackAudio })
+    .on(RoomEvent.Reconnecting, () => system('การเชื่อมต่อหลุด กำลังต่อใหม่…'))
+    .on(RoomEvent.Reconnected, () => system('ต่อกลับมาแล้ว'))
     .on(RoomEvent.Disconnected, () => {
       $('waiting').hidden = false
       $('waiting').textContent = 'หลุดจากห้อง หรือ host ปิดห้องแล้ว'

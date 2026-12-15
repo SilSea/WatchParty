@@ -33,7 +33,7 @@ npm test                      # API smoke test (needs both running)
 
 - [x] Step 1: LiveKit in Docker
 - [x] Step 2: Token API
-- [ ] Step 3: Viewer page
+- [x] Step 3: Viewer page
 - [ ] Step 4: Extension (tab capture + publish)
 - [ ] Step 5: Chat
 - [ ] Step 6: Edge cases
