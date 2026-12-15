@@ -60,7 +60,7 @@ app.post<{ Body: { name: string; title?: string } }>(
       hostKey: room.hostKey,
       title: room.title,
       token: await makeToken(room.code, 'host', req.body.name),
-      livekitUrl: config.livekitUrl,
+      livekitUrl: config.livekitHostUrl,
       viewerUrl: `${config.publicUrl}/r/${room.code}`,
     }
   },

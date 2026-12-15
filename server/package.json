@@ -11,7 +11,8 @@
     "start": "node --env-file=../.env src/index.ts",
     "test": "node --env-file=../.env scripts/test-api.mjs",
     "vendor": "node scripts/vendor.mjs",
-    "postinstall": "node scripts/vendor.mjs"
+    "postinstall": "node scripts/vendor.mjs",
+    "up": "node --env-file=../.env scripts/up.mjs"
   },
   "dependencies": {
     "@fastify/static": "^8.2.0",

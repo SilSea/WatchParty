@@ -2,14 +2,21 @@ services:
   livekit:
     image: livekit/livekit-server:latest
     restart: unless-stopped
-    # NODE_IP = IP that browsers use to send media to this machine.
-    # 127.0.0.1 is enough for testing on this PC; use your LAN/public IP later.
-    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${NODE_IP:-127.0.0.1}"]
+    # NODE_IP     = IP viewers send media to (public IP, or the DDNS relay IP). Local test: 127.0.0.1.
+    # RTC_UDP_PORT = media UDP port. Must be the SAME number outside (router / relay) and inside,
+    #               because LiveKit tells viewers to send to NODE_IP:RTC_UDP_PORT.
+    command:
+      - --config
+      - /etc/livekit.yaml
+      - --node-ip
+      - "${NODE_IP:-127.0.0.1}"
+      - --udp-port
+      - "${RTC_UDP_PORT:-7882}"
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
     ports:
-      - "7880:7880"      # signaling (WebSocket) + API
-      - "7881:7881"      # WebRTC TCP
-      - "7882:7882/udp"  # WebRTC UDP
+      - "7880:7880"                                        # signaling (WebSocket) + API; public only via Cloudflare
+      - "7881:7881"                                        # WebRTC TCP fallback (local only for now)
+      - "${RTC_UDP_PORT:-7882}:${RTC_UDP_PORT:-7882}/udp"  # WebRTC UDP media
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
