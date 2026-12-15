@@ -1,0 +1,38 @@
+import { randomUUID } from 'node:crypto'
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk'
+import { config } from './config.ts'
+
+const svc = new RoomServiceClient(config.livekitApiUrl, config.livekitApiKey, config.livekitApiSecret)
+
+export async function createLiveKitRoom(name: string): Promise<void> {
+  await svc.createRoom({
+    name,
+    emptyTimeout: 10 * 60,
+    maxParticipants: config.maxViewers + 1, // + host
+  })
+}
+
+export async function deleteLiveKitRoom(name: string): Promise<void> {
+  try {
+    await svc.deleteRoom(name)
+  } catch {
+    // Already gone (empty timeout) - nothing to do.
+  }
+}
+
+export async function makeToken(room: string, role: 'host' | 'viewer', displayName: string): Promise<string> {
+  const at = new AccessToken(config.livekitApiKey, config.livekitApiSecret, {
+    identity: `${role}-${randomUUID()}`,
+    name: displayName,
+    ttl: '8h',
+    metadata: JSON.stringify({ role }),
+  })
+  at.addGrant({
+    room,
+    roomJoin: true,
+    canPublish: role === 'host', // only the host sends video/audio
+    canSubscribe: true,
+    canPublishData: true, // chat for everyone
+  })
+  return at.toJwt()
+}

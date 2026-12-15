@@ -1,0 +1,119 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import Fastify from 'fastify'
+import fastifyStatic from '@fastify/static'
+import { config } from './config.ts'
+import { RoomStore } from './rooms.ts'
+import { createLiveKitRoom, deleteLiveKitRoom, makeToken } from './livekit.ts'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const webDir = path.resolve(here, '../../web')
+const vendorDir = path.resolve(here, '../node_modules/livekit-client/dist')
+
+const rooms = new RoomStore(config.roomTtlMs)
+const app = Fastify({ logger: { level: 'info' }, bodyLimit: 16 * 1024 })
+
+// The extension popup calls this API from a chrome-extension:// origin.
+app.addHook('onRequest', async (req, reply) => {
+  if (req.url.startsWith('/api/')) {
+    reply.header('Access-Control-Allow-Origin', '*')
+    reply.header('Access-Control-Allow-Headers', 'content-type')
+    reply.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  }
+})
+app.options('/api/*', async (_req, reply) => reply.code(204).send())
+
+const nameSchema = { type: 'string', minLength: 1, maxLength: 40, pattern: '\\S' } // not just spaces
+const codeParams = {
+  type: 'object',
+  required: ['code'],
+  properties: { code: { type: 'string', pattern: '^[A-Za-z0-9]{6}$' } },
+}
+
+app.get('/api/health', async () => ({ ok: true }))
+
+// Host creates a room -> gets a publish token + the link to share.
+app.post<{ Body: { name: string; title?: string } }>(
+  '/api/rooms',
+  {
+    schema: {
+      body: {
+        type: 'object',
+        required: ['name'],
+        properties: { name: nameSchema, title: { type: 'string', maxLength: 200 } },
+      },
+    },
+  },
+  async (req) => {
+    const room = rooms.create(req.body.title?.trim() || 'Watch Party')
+    try {
+      await createLiveKitRoom(room.code)
+    } catch (err) {
+      rooms.delete(room.code)
+      req.log.error(err, 'LiveKit createRoom failed')
+      throw Object.assign(new Error('Cannot reach LiveKit server'), { statusCode: 502 })
+    }
+    return {
+      code: room.code,
+      hostKey: room.hostKey,
+      title: room.title,
+      token: await makeToken(room.code, 'host', req.body.name),
+      livekitUrl: config.livekitUrl,
+      viewerUrl: `${config.publicUrl}/r/${room.code}`,
+    }
+  },
+)
+
+app.get<{ Params: { code: string } }>('/api/rooms/:code', { schema: { params: codeParams } }, async (req, reply) => {
+  const room = rooms.get(req.params.code)
+  if (!room) return reply.code(404).send({ error: 'Room not found' })
+  return { code: room.code, title: room.title }
+})
+
+// Friend joins -> gets a subscribe-only token.
+app.post<{ Params: { code: string }; Body: { name: string } }>(
+  '/api/rooms/:code/join',
+  {
+    schema: {
+      params: codeParams,
+      body: { type: 'object', required: ['name'], properties: { name: nameSchema } },
+    },
+  },
+  async (req, reply) => {
+    const room = rooms.get(req.params.code)
+    if (!room) return reply.code(404).send({ error: 'Room not found' })
+    return {
+      code: room.code,
+      title: room.title,
+      token: await makeToken(room.code, 'viewer', req.body.name),
+      livekitUrl: config.livekitUrl,
+    }
+  },
+)
+
+// Host ends the party.
+app.post<{ Params: { code: string }; Body: { hostKey: string } }>(
+  '/api/rooms/:code/close',
+  {
+    schema: {
+      params: codeParams,
+      body: { type: 'object', required: ['hostKey'], properties: { hostKey: { type: 'string', maxLength: 100 } } },
+    },
+  },
+  async (req, reply) => {
+    const room = rooms.get(req.params.code)
+    if (!room) return reply.code(404).send({ error: 'Room not found' })
+    if (!rooms.isHost(room, req.body.hostKey)) return reply.code(403).send({ error: 'Not the host' })
+    rooms.delete(room.code)
+    await deleteLiveKitRoom(room.code)
+    return { ok: true }
+  },
+)
+
+// Viewer page + its assets.
+await app.register(fastifyStatic, { root: webDir, prefix: '/' })
+await app.register(fastifyStatic, { root: vendorDir, prefix: '/vendor/', decorateReply: false })
+app.get('/r/:code', (_req, reply) => reply.sendFile('index.html'))
+
+await app.listen({ port: config.port, host: config.host })
+app.log.info(`Viewer links look like ${config.publicUrl}/r/ABC123`)

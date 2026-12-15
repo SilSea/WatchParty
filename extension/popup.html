@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>Watch Party</h1>
+
+  <section id="idle">
+    <label for="name">ชื่อของคุณ</label>
+    <input id="name" maxlength="40" placeholder="Host">
+
+    <label for="title">ชื่อห้อง (ไม่ใส่ = ใช้ชื่อแท็บ)</label>
+    <input id="title" maxlength="200">
+
+    <details>
+      <summary>Server</summary>
+      <label for="server">Server URL</label>
+      <input id="server" placeholder="http://localhost:3000">
+    </details>
+
+    <button id="start">เริ่ม stream แท็บนี้</button>
+  </section>
+
+  <section id="starting" hidden>
+    <p>กำลังเริ่ม…</p>
+  </section>
+
+  <section id="live" hidden>
+    <p class="live-dot">กำลัง stream · ห้อง <strong id="code"></strong></p>
+    <div class="row">
+      <input id="link" readonly>
+      <button id="copy">Copy</button>
+    </div>
+    <p class="muted"><span id="viewers">0</span> คนกำลังดู</p>
+    <button id="stop" class="danger">หยุด stream</button>
+  </section>
+
+  <p id="error" class="error" hidden></p>
+
+  <script src="popup.js"></script>
+</body>
+</html>

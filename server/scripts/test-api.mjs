@@ -1,0 +1,70 @@
+// API smoke test. Needs LiveKit (docker compose up -d) and the server (npm start) running.
+// Run: npm test
+import { RoomServiceClient } from 'livekit-server-sdk'
+
+const BASE = 'http://localhost:3000'
+const svc = new RoomServiceClient('http://localhost:7880', process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET)
+let pass = 0, fail = 0
+
+function check(name, cond, extra = '') {
+  if (cond) { pass++; console.log(`PASS ${name}`) } else { fail++; console.log(`FAIL ${name} ${extra}`) }
+}
+async function req(method, path, body) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  return { status: res.status, headers: res.headers, json: await res.json().catch(() => null) }
+}
+const claims = (jwt) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString())
+const lkRooms = async () => (await svc.listRooms()).map((r) => r.name)
+
+let r = await req('GET', '/api/health')
+check('health', r.status === 200 && r.json?.ok === true)
+
+r = await req('POST', '/api/rooms', { name: 'Host', title: 'Movie night' })
+check('create 200', r.status === 200, JSON.stringify(r.json))
+const room = r.json
+check('create has 6-char code', /^[A-Z2-9]{6}$/.test(room.code))
+check('create has viewerUrl', room.viewerUrl === `http://localhost:3000/r/${room.code}`)
+check('CORS header', r.headers.get('access-control-allow-origin') === '*')
+const host = claims(room.token)
+check('host token: room + canPublish', host.video.room === room.code && host.video.canPublish === true)
+check('livekit room exists', (await lkRooms()).includes(room.code))
+
+r = await req('GET', `/api/rooms/${room.code}`)
+check('get room', r.status === 200 && r.json.title === 'Movie night')
+r = await req('GET', `/api/rooms/${room.code.toLowerCase()}`)
+check('get room (lowercase code)', r.status === 200)
+
+r = await req('POST', `/api/rooms/${room.code}/join`, { name: 'Friend' })
+const viewer = claims(r.json.token)
+check('join 200', r.status === 200)
+check('viewer token: no publish, can subscribe + data',
+  viewer.video.canPublish === false && viewer.video.canSubscribe === true && viewer.video.canPublishData === true)
+check('viewer name in token', viewer.name === 'Friend')
+
+r = await req('POST', '/api/rooms/ZZZZZZ/join', { name: 'x' })
+check('join unknown room -> 404', r.status === 404)
+r = await req('POST', `/api/rooms/${room.code}/join`, {})
+check('join without name -> 400', r.status === 400)
+r = await req('POST', `/api/rooms/${room.code}/join`, { name: 'x'.repeat(41) })
+check('join name too long -> 400', r.status === 400)
+r = await req('POST', `/api/rooms/${room.code}/join`, { name: '   ' })
+check('join blank name -> 400', r.status === 400)
+r = await req('GET', '/api/rooms/bad!')
+check('bad code -> 400', r.status === 400)
+r = await req('OPTIONS', '/api/rooms')
+check('preflight -> 204', r.status === 204)
+
+r = await req('POST', `/api/rooms/${room.code}/close`, { hostKey: 'wrong' })
+check('close wrong key -> 403', r.status === 403)
+r = await req('POST', `/api/rooms/${room.code}/close`, { hostKey: room.hostKey })
+check('close ok', r.status === 200)
+r = await req('GET', `/api/rooms/${room.code}`)
+check('room gone after close', r.status === 404)
+check('livekit room deleted', !(await lkRooms()).includes(room.code))
+
+console.log(`\n${pass} passed, ${fail} failed`)
+process.exit(fail ? 1 : 0)

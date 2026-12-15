@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch Party</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Join screen -->
+  <section id="join" class="join">
+    <div class="card">
+      <h1 id="join-title">Watch Party</h1>
+      <p class="muted">ห้อง <span id="join-code"></span></p>
+      <form id="join-form">
+        <label for="name">ชื่อที่เพื่อนจะเห็น</label>
+        <input id="name" maxlength="40" required autocomplete="nickname">
+        <button type="submit">เข้าห้อง</button>
+      </form>
+      <p id="join-error" class="error" hidden></p>
+    </div>
+  </section>
+
+  <!-- Watching screen -->
+  <main id="party" class="party" hidden>
+    <div class="stage">
+      <video id="video" autoplay playsinline></video>
+      <div id="waiting" class="overlay">รอ host เริ่ม stream…</div>
+      <button id="unmute" class="overlay-btn" hidden>คลิกเพื่อเปิดเสียง</button>
+      <div class="controls">
+        <span id="title" class="title"></span>
+        <span id="count" class="muted"></span>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+        <button id="fullscreen" type="button">เต็มจอ</button>
+      </div>
+    </div>
+    <aside class="chat">
+      <ul id="messages"></ul>
+      <form id="chat-form">
+        <input id="chat-input" maxlength="500" placeholder="พิมพ์ข้อความ…" autocomplete="off">
+        <button type="submit">ส่ง</button>
+      </form>
+    </aside>
+  </main>
+
+  <script src="/vendor/livekit-client.umd.js"></script>
+  <script src="/viewer.js"></script>
+</body>
+</html>
