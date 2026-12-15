@@ -2,7 +2,7 @@ services:
   livekit:
     image: livekit/livekit-server:latest
     restart: unless-stopped
-    # NODE_IP     = IP viewers send media to (public IP, or the DDNS relay IP). Local test: 127.0.0.1.
+    # NODE_IP     = IP viewers send media to (public IP, or a DDNS relay IP). Local test: 127.0.0.1.
     # RTC_UDP_PORT = media UDP port. Must be the SAME number outside (router / relay) and inside,
     #               because LiveKit tells viewers to send to NODE_IP:RTC_UDP_PORT.
     command:
