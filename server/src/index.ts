@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
@@ -282,7 +284,17 @@ await app.register(fastifyStatic, {
   setHeaders: (reply) => reply.header('Cache-Control', 'no-cache'), // @fastify/static 11 passes the FastifyReply
 })
 await app.register(fastifyStatic, { root: vendorDir, prefix: '/vendor/', decorateReply: false })
-app.get('/r/:code', (_req, reply) => reply.sendFile('index.html'))
+// Viewer page with versioned asset URLs (/viewer.js?v=<content hash>). Proxies such as Cloudflare may
+// cache .js/.css for hours whatever we send; a new URL per content means a new page never runs old code.
+const viewerHtml = readFileSync(path.join(webDir, 'index.html'), 'utf8').replace(
+  /(src|href)="\/((?:vendor\/)?[\w.-]+\.(?:js|css))"/g,
+  (_m, attr: string, file: string) => {
+    const onDisk = file.startsWith('vendor/') ? path.join(vendorDir, file.slice('vendor/'.length)) : path.join(webDir, file)
+    const hash = createHash('sha256').update(readFileSync(onDisk)).digest('hex').slice(0, 12)
+    return `${attr}="/${file}?v=${hash}"`
+  },
+)
+app.get('/r/:code', (_req, reply) => reply.type('text/html; charset=utf-8').header('Cache-Control', 'no-cache').send(viewerHtml))
 
 await app.listen({ port: config.port, host: config.host })
 app.log.info(`Viewer links look like ${config.publicUrl}/r/ABC123`)
