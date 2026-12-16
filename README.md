@@ -170,6 +170,10 @@ new IP. A DNS failure keeps the current IP. Rooms that are live at that moment d
   An unknown value stops the server at start-up.
 - `MAX_ROOMS` caps open rooms (`503` beyond it); `MAX_VIEWERS` caps viewers per room.
 - Caddy blocks the LiveKit API (`/twirp`) on the public hostname; behind Cloudflare also add the WAF rule (setup B).
+- The host can kick a viewer (they may come back) or ban them from the room until it closes. A ban matches the
+  viewer's browser (a random id the viewer page keeps) or their IP, so it also uses `CLIENT_IP_HEADER`.
+  Viewer tokens live 5 minutes, and LiveKit reports every join to the token server (`WEBHOOK_URL`, internal
+  network only; Caddy refuses `/api/livekit/*` from outside), which removes a banned viewer at once.
 
 ### Pinned versions
 

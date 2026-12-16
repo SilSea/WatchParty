@@ -20,6 +20,9 @@
 
 https://{$WATCH_HOST}:443 {
 	import origin_tls
+	# LiveKit webhooks come over the internal network only (they are signed anyway).
+	@webhook path /api/livekit/*
+	respond @webhook 404
 	reverse_proxy server:3000
 }
 

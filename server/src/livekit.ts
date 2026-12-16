@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { AccessToken, DataPacket_Kind, RoomServiceClient } from 'livekit-server-sdk'
+import { AccessToken, DataPacket_Kind, RoomServiceClient, WebhookReceiver } from 'livekit-server-sdk'
 import { config } from './config.ts'
 
 const svc = new RoomServiceClient(config.livekitApiUrl, config.livekitApiKey, config.livekitApiSecret)
+
+/** Verifies LiveKit's signed webhook (Authorization JWT carries a hash of the raw body). */
+export const webhookReceiver = new WebhookReceiver(config.livekitApiKey, config.livekitApiSecret)
 
 export async function createLiveKitRoom(name: string, title: string): Promise<void> {
   await svc.createRoom({
@@ -32,6 +35,8 @@ export async function deleteLiveKitRoom(name: string): Promise<void> {
   }
 }
 
+const MODERATION_NOTICE_MS = 400
+
 /**
  * Kick: tell the viewer why (topic "moderation"), then remove them. Already gone -> no error.
  * The viewer page shows the reason; LiveKit closes their connection.
@@ -39,6 +44,8 @@ export async function deleteLiveKitRoom(name: string): Promise<void> {
 export async function removeViewer(room: string, identity: string, action: 'kick' | 'ban'): Promise<void> {
   const data = new TextEncoder().encode(JSON.stringify({ type: 'moderation', action }))
   await svc.sendData(room, data, DataPacket_Kind.RELIABLE, { destinationIdentities: [identity], topic: 'moderation' }).catch(() => {})
+  // sendData returns before the packet reaches the viewer; removing right away would drop it.
+  await new Promise((r) => setTimeout(r, MODERATION_NOTICE_MS))
   try {
     await svc.removeParticipant(room, identity)
   } catch (err) {

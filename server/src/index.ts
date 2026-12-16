@@ -6,7 +6,7 @@ import rateLimit from '@fastify/rate-limit'
 import { config } from './config.ts'
 import { clientIpFrom } from './client-ip.ts'
 import { RoomStore, banInfo } from './rooms.ts'
-import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, removeViewer, setLiveKitRoomTitle } from './livekit.ts'
+import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, removeViewer, setLiveKitRoomTitle, webhookReceiver } from './livekit.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const webDir = path.resolve(here, '../../web')
@@ -177,7 +177,7 @@ app.post<{ Params: { code: string }; Body: HostBody & { identity: string } }>(
     const result = rooms.ban(room, req.body.identity)
     if (!result) return reply.code(404).send({ error: 'No such viewer in this room' })
     try {
-      for (const id of result.remove) await removeViewer(room.code, id, 'ban')
+      await Promise.all(result.remove.map((id) => removeViewer(room.code, id, 'ban')))
     } catch (err) {
       throw liveKitDown(req, err) // ban is recorded anyway: they can't rejoin
     }
@@ -195,6 +195,26 @@ app.post<{ Params: { code: string }; Body: HostBody & { banId: string } }>(
     return { ok: true }
   },
 )
+
+// LiveKit room events (internal network; Caddy refuses this path from outside).
+// A banned viewer could reconnect with a token they got before the ban (until LiveKit stops
+// refreshing it): remove them again the moment they join.
+app.addContentTypeParser('application/webhook+json', { parseAs: 'string' }, (_req, body, done) => done(null, body))
+app.post<{ Body: string }>('/api/livekit/webhook', { config: { rateLimit: false } }, async (req, reply) => {
+  let event
+  try {
+    event = await webhookReceiver.receive(req.body, req.headers.authorization)
+  } catch {
+    return reply.code(401).send({ error: 'Bad webhook signature' })
+  }
+  const identity = event.participant?.identity
+  const room = event.room?.name ? rooms.get(event.room.name) : undefined
+  if (event.event === 'participant_joined' && room && identity?.startsWith('viewer-') && rooms.isBannedIdentity(room, identity)) {
+    req.log.info({ room: room.code }, 'banned viewer rejoined: removing')
+    await removeViewer(room.code, identity, 'ban').catch((err) => req.log.error(err, 'remove banned viewer failed'))
+  }
+  return { ok: true }
+})
 
 // POST so the hostKey stays out of URLs and logs.
 app.post<{ Params: { code: string }; Body: HostBody }>('/api/rooms/:code/bans', hostRoute({}, []), async (req, reply) => {

@@ -18,6 +18,8 @@ services:
       NODE_IP: "${NODE_IP:-127.0.0.1}"           # used when NODE_IP_HOST is empty
       NODE_IP_HOST: "${NODE_IP_HOST:-}"           # e.g. a DDNS / relay hostname
       NODE_IP_CHECK_SECONDS: "${NODE_IP_CHECK_SECONDS:-300}"
+      # Room events -> token server over the internal network (removes banned viewers who reconnect).
+      WEBHOOK_URL: "${WEBHOOK_URL-http://server:3000/api/livekit/webhook}"
     ports:
       # Signaling (WebSocket) + API. Local only by default; the internet reaches it through Caddy.
       - "${LOCAL_BIND:-127.0.0.1}:7880:7880"

@@ -7,6 +7,10 @@
 #                       Docker's restart policy starts the container again with the new IP.
 # NODE_IP_HOST unset -> advertise NODE_IP (default 127.0.0.1), no watching.
 # Extra arguments are passed to livekit-server.
+#
+# WEBHOOK_URL set    -> LiveKit posts room events there (the token server uses participant_joined
+#                       to remove banned viewers). Added to the config as `webhook:`, signed with
+#                       the API key from LIVEKIT_KEYS, so no extra secret is needed.
 
 CHECK_SECONDS="${NODE_IP_CHECK_SECONDS:-300}"
 
@@ -31,6 +35,17 @@ if [ -n "$NODE_IP_HOST" ]; then
   fi
 else
   ip="${NODE_IP:-127.0.0.1}"
+fi
+
+if [ -n "$WEBHOOK_URL" ]; then
+  key="${LIVEKIT_KEYS%%:*}"
+  body="$(cat /etc/livekit.yaml)
+webhook:
+  api_key: $key
+  urls:
+    - $WEBHOOK_URL"
+  log "webhook -> $WEBHOOK_URL"
+  set -- "$@" --config-body "$body" # takes precedence over --config
 fi
 
 /livekit-server --node-ip "$ip" "$@" &
