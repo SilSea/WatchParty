@@ -1,10 +1,11 @@
 # Watch Party
 
-Stream a browser tab to friends through your own server. The host uses a Chrome/Edge extension; friends just open a link.
+Stream a browser tab to friends through your own server. The host uses a Chrome/Edge extension; friends just open a link,
+or find public rooms on the server's home page.
 
 ```
 Host (extension) --WebRTC--> LiveKit SFU --WebRTC--> Friends (web page)
-                 --REST----> Token API (Node)  <--- viewer page + API
+                 --REST----> Token API (Node)  <--- lobby (/), viewer page (/r/CODE) + API
 ```
 
 ## Features
@@ -31,8 +32,8 @@ DRM-protected sites (Netflix, Disney+, ...) show a black picture to viewers; thi
 | Path | What |
 |---|---|
 | `docker-compose.yml`, `livekit.yaml` | LiveKit SFU |
-| `server/` | Token API (create / join / title / close rooms) + serves the viewer page |
-| `web/` | Viewer page (`/r/<code>`) |
+| `server/` | Token API (rooms, join, title, visibility, thumbnail, kick / ban, LiveKit webhook) + serves the pages |
+| `web/` | Lobby (`/`: join by code, public rooms) and viewer page (`/r/<code>`) |
 | `extension/` | MV3 extension for the host: popup, offscreen (tab capture -> LiveKit), side panel (chat, stats) |
 
 ## Run locally
@@ -54,7 +55,9 @@ After changing server or viewer code, run `npm run up` again (it rebuilds the im
 For development with auto-reload instead: `docker compose stop server`, then `npm run dev` (port 3000).
 
 Load the extension: `chrome://extensions` (or `edge://extensions`) -> Developer mode -> **Load unpacked** -> `extension/`.
-Open a video tab, click the extension icon, **Start**, and send the link to friends.
+Open a video tab, click the extension icon, choose **Private** (link only) or **Public** (listed on the lobby),
+**Start**, and send the link to friends. The side panel (button in the popup) has the chat, the viewer list
+(click a name to kick or ban) and the stream stats. Open `http://localhost:3000/` to see the lobby.
 
 ## Put it on the internet
 
@@ -65,7 +68,7 @@ What must be reachable from outside:
 | Viewer page + API (token server) | HTTPS | through Caddy (`TLS_MODE`), never `:3000` directly |
 | LiveKit signaling (path `/rtc`) | WSS | through Caddy; Caddy blocks the LiveKit API (`/twirp`) |
 | LiveKit media (`RTC_UDP_PORT`) | **UDP** | direct (no proxy or CDN can carry it). **Same port number outside and inside** |
-| LiveKit media fallback (`7881`) | TCP | optional, for viewers on networks that block UDP. Same number outside and inside |
+| LiveKit media fallback (`7881`) | TCP | optional, for viewers on networks that block UDP. Same number outside and inside; set `RTC_TCP_BIND=0.0.0.0` |
 
 Why the same number: LiveKit tells viewers "send media to `NODE_IP:port`". If the outside port differs from the one
 LiveKit listens on, viewers send to the wrong port and see no picture.
@@ -74,6 +77,7 @@ The media ports always connect straight to your server, so viewers can see its I
 Cloudflare. Cloudflare protects the web part only.
 
 `:3000` and `:7880` listen on `127.0.0.1` only (`LOCAL_BIND`); the host's extension on the same PC uses them directly.
+The TCP fallback `:7881` is local too until you set `RTC_TCP_BIND=0.0.0.0` (only if you forward it).
 
 Pick the setup that matches your machine. Below, `example.com`, `your-ddns-host.example.net` and ports
 `20001`/`20003` are placeholders: use your own.
@@ -83,7 +87,8 @@ Pick the setup that matches your machine. Below, `example.com`, `your-ddns-host.
 A VPS, or a home line with a public IP where you can forward ports. Caddy gets Let's Encrypt certificates itself.
 
 1. DNS: `watch.example.com` and `lk.example.com` -> A record to your public IP.
-2. Open / forward (same number outside and inside): TCP `80`, `443`, `7881`; UDP `RTC_UDP_PORT`.
+2. Open / forward (same number outside and inside): TCP `80`, `443`; UDP `RTC_UDP_PORT`. Optional TCP `7881`
+   (then `RTC_TCP_BIND=0.0.0.0`).
 3. `.env`:
    ```env
    TLS_MODE=direct
@@ -111,7 +116,7 @@ As A, but the web part goes through Cloudflare (hides the web origin, adds DDoS 
    - Configuration Rule for the two hostnames: SSL **Full (strict)**.
    - Security rules (WAF) -> custom rule, action **Block** (extra layer; Caddy blocks `/twirp` too):
      `(http.host eq "lk.example.com" and not starts_with(http.request.uri.path, "/rtc"))`
-4. Open / forward: TCP `CADDY_PORT` (and `7881`), UDP `RTC_UDP_PORT`. With `CADDY_PORT=443` no Origin Rule is
+4. Open / forward: TCP `CADDY_PORT` (and `7881` with `RTC_TCP_BIND=0.0.0.0`), UDP `RTC_UDP_PORT`. With `CADDY_PORT=443` no Origin Rule is
    needed; any other port needs an Origin Rule that rewrites the destination port to it.
 5. `.env`: as in A, but
    ```env
@@ -236,3 +241,4 @@ Quality starts low and sharpens over ~10-25 s while WebRTC measures the availabl
 - [x] Step 5: Chat (viewer page + host side panel)
 - [x] Step 6: Edge cases (room full, host leaves, room closed, friendly errors)
 - [x] Step 7: Expose to the internet (relay/DDNS + Cloudflare guide, rate limits, relay-IP watcher, Docker auto-start)
+- [x] Thai / English, kick and ban, public / private rooms, lobby with thumbnails, abuse hardening (v0.9.2)

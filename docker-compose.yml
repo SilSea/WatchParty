@@ -23,7 +23,7 @@ services:
     ports:
       # Signaling (WebSocket) + API. Local only by default; the internet reaches it through Caddy.
       - "${LOCAL_BIND:-127.0.0.1}:7880:7880"
-      - "${LOCAL_BIND:-127.0.0.1}:7881:7881"               # WebRTC TCP fallback (local only for now)
+      - "${RTC_TCP_BIND:-127.0.0.1}:7881:7881"             # WebRTC TCP fallback: set RTC_TCP_BIND=0.0.0.0 if you forward it
       - "${RTC_UDP_PORT:-7882}:${RTC_UDP_PORT:-7882}/udp"  # WebRTC UDP media
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
