@@ -37,10 +37,15 @@ Requires Docker and Node 23.6+.
 cp .env.example .env          # then set LIVEKIT_API_SECRET to a random 32+ char string
 cd server
 npm install                   # also copies livekit-client into extension/vendor
-npm run up                    # LiveKit in Docker (:7880, media UDP from RTC_UDP_PORT)
-npm start                     # Token API + viewer page on :3000
-npm test                      # API smoke test (needs both running)
+npm run up                    # builds + starts LiveKit (:7880) and the token server (:3000) in Docker
+npm test                      # API smoke test
 ```
+
+Both containers use `restart: unless-stopped`, so they come back by themselves whenever Docker starts.
+Turn on Docker Desktop -> Settings -> General -> **Start Docker Desktop when you sign in** so that happens after a reboot.
+After changing server or viewer code, run `npm run up` again (it rebuilds the image).
+
+For development with auto-reload instead: `docker compose stop server`, then `npm run dev` (port 3000).
 
 Load the extension: `chrome://extensions` (or `edge://extensions`) -> Developer mode -> **Load unpacked** -> `extension/`.
 Open a video tab, click the extension icon, **Start**, and send the link to friends.
@@ -90,7 +95,7 @@ Below, `example.com`, `your-ddns-host.example.net` and ports `20001-20003` are p
    RTC_UDP_PORT=20003
    NODE_IP_HOST=your-ddns-host.example.net    # resolved to the relay IP by `npm run up`
    ```
-5. `npm run up` (re-run it if the relay IP changes), restart `npm start`, then open a room link
+5. `npm run up` (re-run it if the relay IP changes), then open a room link
    **from a phone on mobile data** (not your home Wi-Fi) to check it really works from outside.
 
 With a plain public IP and port forwarding instead of a relay, set `NODE_IP` to that IP (or leave `NODE_IP_HOST`

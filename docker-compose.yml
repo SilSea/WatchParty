@@ -20,3 +20,21 @@ services:
       - "${RTC_UDP_PORT:-7882}:${RTC_UDP_PORT:-7882}/udp"  # WebRTC UDP media
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
+
+  # Token API + viewer page (starts with Docker, like LiveKit). Rebuild after code changes:
+  # `npm run up` in server/ (or `docker compose up -d --build`).
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      # Inside Docker, reach LiveKit by service name (localhost would be this container).
+      LIVEKIT_API_URL: http://livekit:7880
+    ports:
+      - "3000:3000"
+    depends_on:
+      - livekit

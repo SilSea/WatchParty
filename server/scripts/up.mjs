@@ -1,4 +1,4 @@
-// Start/refresh LiveKit with the right NODE_IP.
+// Start/refresh LiveKit + token server (Docker) with the right NODE_IP.
 // If NODE_IP_HOST is set (e.g. your-ddns-host.example.net), resolve it to the IPv4 viewers must send
 // media to (the relay / public IP) and pass it to docker compose as NODE_IP.
 // Usage (from server/): npm run up
@@ -17,6 +17,7 @@ if (env.NODE_IP_HOST) {
 }
 console.log(`LiveKit: node-ip ${env.NODE_IP ?? '127.0.0.1'}, media udp ${env.RTC_UDP_PORT ?? 7882}`)
 
-// --force-recreate only when the container's settings changed is handled by compose itself.
-const res = spawnSync('docker', ['compose', 'up', '-d'], { cwd: root, env, stdio: 'inherit' })
+// --build: rebuild the token-server image so code changes are picked up; compose recreates
+// only the containers whose image or settings changed.
+const res = spawnSync('docker', ['compose', 'up', '-d', '--build'], { cwd: root, env, stdio: 'inherit' })
 process.exit(res.status ?? 1)
