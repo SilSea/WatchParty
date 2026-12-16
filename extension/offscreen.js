@@ -39,6 +39,10 @@ function applyMonitor() {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.target !== 'offscreen') return
+  if (msg.type === 'ping') {
+    sendResponse({ ok: true }) // background waits for this before sending 'start'
+    return
+  }
   if (msg.type === 'start') {
     start(msg).then(
       () => sendResponse({ ok: true }),

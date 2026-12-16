@@ -4,3 +4,6 @@ extension/vendor/
 # TLS certificates / private keys (TLS_MODE=cloudflare)
 deploy/certs/*
 !deploy/certs/README.md
+
+# Built extension zips (npm run build:extension)
+dist/

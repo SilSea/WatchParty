@@ -55,6 +55,17 @@ After changing server or viewer code, run `npm run up` again (it rebuilds the im
 For development with auto-reload instead: `docker compose stop server`, then `npm run dev` (port 3000).
 
 Load the extension: `chrome://extensions` (or `edge://extensions`) -> Developer mode -> **Load unpacked** -> `extension/`.
+
+**Hosting from another PC:** don't copy `extension/` from a fresh clone: it lacks `vendor/livekit-client.umd.js`
+(not in git; `npm install` copies it in). Build a ready-to-load zip instead and copy that over:
+
+```sh
+cd server
+npm run build:extension      # -> dist/watch-party-extension-<version>.zip (manifest.json at the zip root)
+```
+
+On the other PC: unzip, **Load unpacked** the unzipped folder, and in the popup set the server address to your
+public URL (`https://...`), not `localhost`.
 Open a video tab, click the extension icon, choose **Private** (link only) or **Public** (listed on the lobby),
 **Start**, and send the link to friends. The side panel (button in the popup) has the chat, the viewer list
 (click a name to kick or ban) and the stream stats. Open `http://localhost:3000/` to see the lobby.

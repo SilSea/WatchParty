@@ -12,6 +12,7 @@
     "test": "node --env-file=../.env scripts/test-api.mjs",
     "test:unit": "node scripts/test-client-ip.mjs && node scripts/test-i18n.mjs",
     "vendor": "node scripts/vendor.mjs",
+    "build:extension": "node scripts/build-extension.mjs",
     "postinstall": "node scripts/vendor.mjs",
     "up": "node --env-file=../.env scripts/up.mjs"
   },
