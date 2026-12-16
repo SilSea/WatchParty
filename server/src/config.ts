@@ -1,3 +1,4 @@
+import { parseClientIpHeader } from './client-ip.ts'
 function required(name: string): string {
   const value = process.env[name]
   if (!value) throw new Error(`Missing env ${name} (see .env.example)`)
@@ -20,6 +21,8 @@ export const config = {
   maxViewers: Number(process.env.MAX_VIEWERS ?? 10),
   // Abuse limits. Rates are per client IP per minute (real IP from Cloudflare's CF-Connecting-IP).
   maxRooms: Number(process.env.MAX_ROOMS ?? 20), // open rooms at once (each can cost a lot of bandwidth)
+  // Header with the real client IP (see client-ip.ts). Default none = socket address.
+  clientIpHeader: parseClientIpHeader(process.env.CLIENT_IP_HEADER),
   rateLimit: {
     global: Number(process.env.RATE_LIMIT_PER_MIN ?? 600), // every request, incl. viewer page assets
     createRoom: Number(process.env.RATE_LIMIT_CREATE_PER_MIN ?? 20),

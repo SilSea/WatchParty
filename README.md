@@ -109,8 +109,19 @@ new IP. A DNS failure keeps the current IP. Rooms that are live at that moment d
 
 ### Abuse protection
 
-- Per-IP rate limits on the API (room create, join, lookup, title/close) and on all requests; the real IP comes
-  from Cloudflare's `CF-Connecting-IP`. Over the limit -> `429` with `Retry-After`.
+- Per-IP rate limits on the API (room create, join, lookup, title/close) and on all requests.
+  Over the limit -> `429` with `Retry-After`.
+- `CLIENT_IP_HEADER` says where the real client IP comes from. Set it to match what is in front of the server:
+
+  | In front of the server | `CLIENT_IP_HEADER` |
+  |---|---|
+  | nothing (clients connect directly) | `none` (default: socket address) |
+  | Cloudflare proxy | `cf-connecting-ip` |
+  | a reverse proxy such as Caddy / nginx | `x-forwarded-for` (last entry is used) or `x-real-ip` |
+
+  Only name a header that your proxy always sets **and** make sure clients can't reach the server without going
+  through that proxy; otherwise anyone can send a fake header and get a fresh limit with every request.
+  An unknown value stops the server at start-up.
 - `MAX_ROOMS` caps open rooms (`503` beyond it); `MAX_VIEWERS` caps viewers per room.
 - Add a Cloudflare WAF rule (see above) so the LiveKit API (`/twirp`) isn't reachable through the proxy.
 

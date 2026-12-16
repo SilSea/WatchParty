@@ -1,10 +1,10 @@
-import { isIP } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
 import rateLimit from '@fastify/rate-limit'
 import { config } from './config.ts'
+import { clientIpFrom } from './client-ip.ts'
 import { RoomStore } from './rooms.ts'
 import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, setLiveKitRoomTitle } from './livekit.ts'
 
@@ -25,14 +25,12 @@ app.addHook('onRequest', async (req, reply) => {
 })
 app.options('/api/*', async (_req, reply) => reply.code(204).send())
 
-// Rate limits, keyed by the real client IP. Behind Cloudflare every request carries
-// CF-Connecting-IP; requests that skip Cloudflare fall back to the socket address.
-// (A client bypassing Cloudflare could fake the header, so per-IP limits are a speed bump;
-// MAX_ROOMS and the per-room viewer cap are the hard limits.)
-function clientIp(req: { headers: Record<string, unknown>; ip: string }): string {
-  const cf = req.headers['cf-connecting-ip']
-  return typeof cf === 'string' && isIP(cf) ? cf : req.ip
-}
+// Rate limits, keyed by the real client IP: the socket address, or the header named by
+// CLIENT_IP_HEADER when a trusted proxy sets it (see client-ip.ts).
+// MAX_ROOMS and the per-room viewer cap are the hard limits on top.
+const clientIp = (req: { headers: Record<string, string | string[] | undefined>; ip: string }) =>
+  clientIpFrom(req.headers, req.ip, config.clientIpHeader)
+app.log.info(`client IP for rate limits: ${config.clientIpHeader === 'none' ? 'socket address' : config.clientIpHeader}`)
 await app.register(rateLimit, {
   global: true,
   max: config.rateLimit.global,
