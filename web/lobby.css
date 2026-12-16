@@ -1,0 +1,58 @@
+/* Lobby (home page): join by code + grid of public live rooms. Base styles in style.css. */
+.topbar { justify-content: space-between; }
+.lobby { max-width: 1280px; margin: 0 auto; padding: 8px 24px 48px; }
+
+.code-form { max-width: 520px; margin: 16px auto 32px; display: grid; gap: 8px; }
+.code-form label { color: var(--muted); font-size: 14px; }
+.code-row { display: flex; gap: 8px; }
+.code-row input {
+  flex: 1; min-width: 0; height: 40px; padding: 0 16px; border-radius: 20px;
+  border: 1px solid var(--line); background: #121212; font-size: 15px; letter-spacing: 0.5px;
+}
+.code-row input:focus { outline: none; border-color: var(--accent); }
+.code-row .pill { height: 40px; }
+
+.live-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.live-head h1 { font-size: 20px; margin: 0; }
+.search {
+  width: min(320px, 100%); height: 36px; padding: 0 14px; border-radius: 18px;
+  border: 1px solid var(--line); background: #121212;
+}
+.search:focus { outline: none; border-color: var(--accent); }
+.lobby-status { margin: 16px 0; }
+.lobby-status:empty { display: none; }
+
+.lb-rooms {
+  list-style: none; margin: 16px 0 0; padding: 0;
+  display: grid; gap: 24px 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.lb-card { display: grid; gap: 10px; color: inherit; text-decoration: none; border-radius: 12px; outline-offset: 4px; }
+.lb-thumb {
+  position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
+  display: grid; place-items: center; background: var(--surface);
+}
+.lb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lb-thumb .lb-initial { font-size: 48px; font-weight: 700; color: rgba(255, 255, 255, 0.85); }
+.lb-card:hover .lb-thumb { filter: brightness(1.12); }
+.lb-badge {
+  position: absolute; bottom: 8px; padding: 2px 6px; border-radius: 4px;
+  font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, 0.75);
+}
+.lb-badge.lb-live { left: 8px; background: var(--live); color: #fff; letter-spacing: 0.5px; }
+.lb-badge.lb-viewers { right: 8px; }
+.lb-meta { display: flex; gap: 12px; align-items: flex-start; }
+.lb-meta .lb-text { min-width: 0; }
+.lb-card-title {
+  margin: 0 0 4px; font-size: 16px; font-weight: 600; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.lb-card .lb-sub { font-size: 13px; color: var(--muted); }
+
+.lb-empty { grid-column: 1 / -1; text-align: center; padding: 48px 16px; color: var(--muted); display: grid; gap: 8px; justify-items: center; }
+.lb-empty strong { color: var(--text); font-size: 16px; }
+.disclaimer { margin-top: 40px; text-align: center; }
+
+@media (max-width: 600px) {
+  .lobby { padding: 8px 12px 32px; }
+  .live-head h1 { font-size: 18px; }
+}

@@ -346,26 +346,35 @@ app.post<{ Params: { code: string }; Body: { hostKey: string } }>(
   },
 )
 
-// Viewer page + its assets.
-// no-cache = always revalidate (ETag), so friends never run a stale viewer.js after an update.
+// Static assets for the lobby (/) and the viewer page (/r/CODE).
+// no-cache = always revalidate (ETag). index: false: "/" is the lobby route below, not a file.
 await app.register(fastifyStatic, {
   root: webDir,
   prefix: '/',
+  index: false,
   cacheControl: false,
   setHeaders: (reply) => reply.header('Cache-Control', 'no-cache'), // @fastify/static 11 passes the FastifyReply
 })
 await app.register(fastifyStatic, { root: vendorDir, prefix: '/vendor/', decorateReply: false })
-// Viewer page with versioned asset URLs (/viewer.js?v=<content hash>). Proxies such as Cloudflare may
-// cache .js/.css for hours whatever we send; a new URL per content means a new page never runs old code.
-const viewerHtml = readFileSync(path.join(webDir, 'index.html'), 'utf8').replace(
-  /(src|href)="\/((?:vendor\/)?[\w.-]+\.(?:js|css))"/g,
-  (_m, attr: string, file: string) => {
-    const onDisk = file.startsWith('vendor/') ? path.join(vendorDir, file.slice('vendor/'.length)) : path.join(webDir, file)
-    const hash = createHash('sha256').update(readFileSync(onDisk)).digest('hex').slice(0, 12)
-    return `${attr}="/${file}?v=${hash}"`
-  },
-)
-app.get('/r/:code', (_req, reply) => reply.type('text/html; charset=utf-8').header('Cache-Control', 'no-cache').send(viewerHtml))
+
+// Pages with versioned asset URLs (/viewer.js?v=<content hash>). Proxies such as Cloudflare may cache
+// .js/.css for hours whatever we send; a new URL per content means a new page never runs old code.
+function versionedPage(file: string): string {
+  return readFileSync(path.join(webDir, file), 'utf8').replace(
+    /(src|href)="\/((?:vendor\/)?[\w.-]+\.(?:js|css))"/g,
+    (_m, attr: string, asset: string) => {
+      const onDisk = asset.startsWith('vendor/') ? path.join(vendorDir, asset.slice('vendor/'.length)) : path.join(webDir, asset)
+      const hash = createHash('sha256').update(readFileSync(onDisk)).digest('hex').slice(0, 12)
+      return `${attr}="/${asset}?v=${hash}"`
+    },
+  )
+}
+const roomPage = versionedPage('room.html')
+const lobbyPage = versionedPage('lobby.html')
+const sendPage = (html: string) => (_req: unknown, reply: { type: (t: string) => { header: (k: string, v: string) => { send: (b: string) => unknown } } }) =>
+  reply.type('text/html; charset=utf-8').header('Cache-Control', 'no-cache').send(html)
+app.get('/', sendPage(lobbyPage)) // join by code always works; the room list hides itself when LOBBY=off
+app.get('/r/:code', sendPage(roomPage))
 
 await app.listen({ port: config.port, host: config.host })
 app.log.info(`Viewer links look like ${config.publicUrl}/r/ABC123`)
