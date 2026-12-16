@@ -156,7 +156,10 @@ app.post<{ Body: { name: string; title?: string; visibility?: Visibility } }>(
       title: room.title,
       visibility: room.visibility,
       token: (await makeToken(room.code, 'host', hostName)).token,
+      // LIVEKIT_HOST_URL (e.g. ws://localhost:7880) only works on the PC that runs LiveKit; a host on another
+      // PC falls back to the public URL viewers use.
       livekitUrl: config.livekitHostUrl,
+      livekitPublicUrl: config.livekitUrl,
       viewerUrl: `${config.publicUrl}/r/${room.code}`,
     }
   },

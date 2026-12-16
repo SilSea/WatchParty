@@ -65,14 +65,33 @@ function appendChat(entry) {
   })
 }
 
+const OFFSCREEN_READY_MS = 15000
+
 async function ensureOffscreen() {
   const existing = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
-  if (existing.length) return
-  await chrome.offscreen.createDocument({
-    url: 'offscreen.html',
-    reasons: ['USER_MEDIA'],
-    justification: 'Capture the current tab and stream it to the watch party.',
-  })
+  if (!existing.length) {
+    await chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['USER_MEDIA'],
+      justification: 'Capture the current tab and stream it to the watch party.',
+    })
+  }
+  await waitForOffscreen()
+}
+
+/**
+ * The offscreen document exists before its scripts have run (it loads the large LiveKit bundle first; slow on
+ * some PCs). Messages sent before then fail with "Receiving end does not exist", so wait until it answers a ping.
+ * Never answering means its scripts failed to load (e.g. vendor/livekit-client.umd.js missing).
+ */
+async function waitForOffscreen() {
+  const until = Date.now() + OFFSCREEN_READY_MS
+  while (Date.now() < until) {
+    const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'ping' }).catch(() => null)
+    if (res?.ok) return
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  throw i18nError('errOffscreenNotReady')
 }
 
 async function closeOffscreen() {
@@ -143,6 +162,7 @@ async function startParty({ tabId, server, name, title, visibility = 'private' }
       streamId,
       token: room.token,
       livekitUrl: room.livekitUrl,
+      livekitPublicUrl: room.livekitPublicUrl, // fallback when the first URL is only reachable on the server's PC
       monitor,
       quality,
       codec,
