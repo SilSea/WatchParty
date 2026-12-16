@@ -7,7 +7,10 @@
   if (!form) return
   const input = $('party-title')
 
+  const { t } = WatchPartyI18n
+  let last = null
   function render(party) {
+    last = party
     const live = party?.status === 'live'
     form.hidden = !live
     if (!live) return
@@ -15,11 +18,9 @@
     if (document.activeElement !== input) input.value = party.title ?? ''
     const auto = party.titleMode === 'auto'
     $('party-title-auto').hidden = auto
-    $('title-mode').textContent = auto
-      ? 'อัตโนมัติ: เปิด YouTube แล้วชื่อคลิปจะขึ้นให้เพื่อนเห็นเอง'
-      : 'ตั้งเอง'
+    $('title-mode').textContent = auto ? t('titleModeAuto') : t('titleModeManual')
     const streamTab = $('stream-tab')
-    if (streamTab) streamTab.textContent = party.tabTitle ? `แท็บที่ stream: ${party.tabTitle}` : ''
+    if (streamTab) streamTab.textContent = party.tabTitle ? t('streamTab', { title: party.tabTitle }) : ''
   }
 
   form.addEventListener('submit', async (e) => {
@@ -27,7 +28,7 @@
     const title = input.value.trim()
     if (!title) return
     const res = await chrome.runtime.sendMessage({ target: 'background', type: 'set-title', title })
-    if (res?.error) alert(res.error)
+    if (res?.error) alert(res.errorI18n ? WatchPartyI18n.text(res.errorI18n) : res.error)
     input.blur()
   })
   input.addEventListener('keydown', (e) => {
@@ -35,9 +36,10 @@
   })
   $('party-title-auto').addEventListener('click', async () => {
     const res = await chrome.runtime.sendMessage({ target: 'background', type: 'title-auto' })
-    if (res?.error) alert(res.error)
+    if (res?.error) alert(res.errorI18n ? WatchPartyI18n.text(res.errorI18n) : res.error)
   })
 
+  WatchPartyI18n.onChange(() => render(last))
   chrome.storage.session.get('party').then(({ party }) => render(party))
   chrome.storage.session.onChanged.addListener((changes) => {
     if (changes.party) render(changes.party.newValue)

@@ -6,16 +6,26 @@
   const codec = document.getElementById('codec')
   if (!quality) return
 
-  quality.replaceChildren(
-    new Option('อัตโนมัติ (แนะนำ)', 'auto'),
-    ...Object.entries(WatchPartyQuality.PRESETS).map(([key, p]) => new Option(p.label, key)),
-  )
-  codec?.replaceChildren(
-    new Option('อัตโนมัติ (VP8, แนะนำ)', 'auto'),
-    new Option('H.264 — อาจกระตุกตอนฉากเปลี่ยนเร็ว', 'h264'),
-    new Option('VP8 — ลื่นสุด', 'vp8'),
-    new Option('VP9 — ภาพดีกว่าที่ bitrate เท่ากัน แต่หนัก CPU', 'vp9'),
-  )
+  const { t } = WatchPartyI18n
+  // Rebuilt on language change; keeps the selected values.
+  function fill() {
+    const q = quality.value
+    const c = codec?.value
+    quality.replaceChildren(
+      new Option(t('qualityAuto'), 'auto'),
+      ...Object.entries(WatchPartyQuality.PRESETS).map(([key, p]) => new Option(p.label, key)),
+    )
+    codec?.replaceChildren(
+      new Option(t('codecAuto'), 'auto'),
+      new Option(t('codecH264'), 'h264'),
+      new Option(t('codecVp8'), 'vp8'),
+      new Option(t('codecVp9'), 'vp9'),
+    )
+    if (q) quality.value = q
+    if (codec && c) codec.value = c
+  }
+  fill()
+  WatchPartyI18n.onChange(fill)
 
   chrome.storage.local.get(['quality', 'codec']).then((saved) => {
     quality.value = saved.quality ?? 'auto'

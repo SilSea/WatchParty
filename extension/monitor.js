@@ -13,8 +13,9 @@
     slider.value = String(Math.round(state.volume * 100))
     const off = state.muted || state.volume === 0
     muteBtn.textContent = off ? '🔇' : state.volume < 0.5 ? '🔉' : '🔊'
-    muteBtn.title = off ? 'เปิดเสียงฝั่งฉัน' : 'ปิดเสียงฝั่งฉัน (เพื่อนยังได้ยิน)'
-    if (label) label.textContent = off ? 'ปิดเสียงฝั่งฉัน' : `${Math.round(state.volume * 100)}%`
+    const { t } = WatchPartyI18n
+    muteBtn.title = off ? t('monitorUnmute') : t('monitorMute')
+    if (label) label.textContent = off ? t('monitorOff') : `${Math.round(state.volume * 100)}%`
   }
 
   function save(patch) {
@@ -23,6 +24,7 @@
     chrome.storage.local.set({ monitor: state })
   }
 
+  WatchPartyI18n.onChange(render)
   muteBtn.addEventListener('click', () => save({ muted: !state.muted }))
   slider.addEventListener('input', () => save({ volume: Number(slider.value) / 100, muted: false }))
 

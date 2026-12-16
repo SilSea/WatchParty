@@ -99,7 +99,7 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor, qua
     .on(RoomEvent.Reconnecting, () => notify('connection', { state: 'reconnecting' }))
     .on(RoomEvent.Reconnected, () => notify('connection', { state: 'connected' }))
     .on(RoomEvent.Disconnected, () => {
-      if (room) notify('ended', { reason: 'หลุดจาก LiveKit และต่อกลับไม่ได้' })
+      if (room) notify('ended', { reasonKey: 'endedLivekit' })
     })
 
   await room.connect(livekitUrl, token, { autoSubscribe: false })
@@ -155,7 +155,7 @@ async function captureTab(streamId) {
   videoTrack.contentHint = 'motion' // favour smooth motion over sharp text
   // Only the live capture may end the party; tracks we stop ourselves (switch/stop) don't fire 'ended'.
   videoTrack.addEventListener('ended', () => {
-    if (stream === captured) notify('ended', { reason: 'การจับภาพแท็บหยุดลง (แท็บถูกปิดหรือ browser หยุดให้)' })
+    if (stream === captured) notify('ended', { reasonKey: 'endedCapture' })
   })
   return captured
 }
@@ -179,7 +179,7 @@ function startMonitor(captured) {
  * (replaceTrack), so viewers keep their subscription. On failure the old tab keeps streaming.
  */
 async function switchTab(streamId) {
-  if (!room || !videoPub?.track) throw new Error('ยังไม่ได้ stream')
+  if (!room || !videoPub?.track) throw new Error('not streaming') // internal; background checks state first
   const next = await captureTab(streamId) // throws -> nothing changed yet
   const [videoTrack] = next.getVideoTracks()
   const [audioTrack] = next.getAudioTracks()

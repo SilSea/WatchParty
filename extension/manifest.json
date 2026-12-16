@@ -1,15 +1,28 @@
 {
   "manifest_version": 3,
-  "name": "Watch Party",
-  "version": "0.5.2",
-  "description": "Stream a browser tab to friends through your own LiveKit server.",
+  "name": "__MSG_extName__",
+  "version": "0.6.0",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
   "minimum_chrome_version": "116",
-  "permissions": ["tabCapture", "offscreen", "storage", "activeTab", "sidePanel"],
-  "host_permissions": ["https://www.youtube.com/*", "https://m.youtube.com/*", "https://music.youtube.com/*"],
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "activeTab",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://m.youtube.com/*",
+    "https://music.youtube.com/*"
+  ],
   "commands": {
     "stream-this-tab": {
-      "suggested_key": { "default": "Alt+Shift+S" },
-      "description": "Stream this tab (or move the running stream here)"
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "__MSG_cmdStreamThisTab__"
     }
   },
   "background": {

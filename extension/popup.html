@@ -5,74 +5,75 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <h1>Watch Party</h1>
+  <header class="top"><h1>Watch Party</h1><div id="lang"></div></header>
 
   <section id="idle">
-    <label for="name">ชื่อของคุณ</label>
-    <input id="name" maxlength="40" placeholder="Host">
+    <label for="name" data-i18n="yourName"></label>
+    <input id="name" maxlength="40" data-i18n-placeholder="namePlaceholder">
 
-    <label for="title">ชื่อเรื่อง (ไม่ใส่ = ชื่อคลิป YouTube / ชื่อแท็บ)</label>
+    <label for="title" data-i18n="titleLabel"></label>
     <input id="title" maxlength="200">
 
     <details>
-      <summary>ขั้นสูง</summary>
-      <label for="server">Server URL</label>
+      <summary data-i18n="advanced"></summary>
+      <label for="server" data-i18n="serverUrl"></label>
       <input id="server" placeholder="http://localhost:3000">
-      <label for="codec">Codec (มีผลตอนเริ่ม stream)</label>
+      <label for="codec" data-i18n="codecLabel"></label>
       <select id="codec"></select>
     </details>
 
-    <button id="start">เริ่ม stream แท็บนี้</button>
+    <button id="start" data-i18n="start"></button>
   </section>
 
   <section id="starting" hidden>
-    <p>กำลังเริ่ม…</p>
-    <button id="cancel" class="danger">ยกเลิก</button>
+    <p data-i18n="starting"></p>
+    <button id="cancel" class="danger" data-i18n="cancel"></button>
   </section>
 
   <section id="live" hidden>
-    <p class="live-dot">กำลัง stream · ห้อง <strong id="code"></strong></p>
+    <p id="live-status" class="live-dot"></p>
     <div class="row">
       <input id="link" readonly>
-      <button id="copy">Copy</button>
+      <button id="copy" data-i18n="copy"></button>
     </div>
-    <p class="muted"><span id="viewers">0</span> คนกำลังดู</p>
+    <p id="viewers" class="muted"></p>
     <p id="stream-tab" class="muted stream-tab"></p>
-    <button id="switch-tab" hidden>ย้าย stream มาแท็บนี้</button>
+    <button id="switch-tab" data-i18n="switchTab" hidden></button>
     <form id="party-title-form" class="party-title" hidden>
-      <label for="party-title">ชื่อเรื่องที่เพื่อนเห็น</label>
+      <label for="party-title" data-i18n="partyTitle"></label>
       <div class="row">
         <input id="party-title" maxlength="200" autocomplete="off">
-        <button type="submit">ตั้ง</button>
+        <button type="submit" data-i18n="saveTitle"></button>
       </div>
       <div class="title-meta">
         <span id="title-mode" class="muted"></span>
-        <button id="party-title-auto" type="button" class="link-btn" hidden>ใช้ชื่อคลิป YouTube</button>
+        <button id="party-title-auto" type="button" class="link-btn" data-i18n="useYouTubeTitle" hidden></button>
       </div>
     </form>
-    <button id="open-chat">เปิดแชท</button>
-    <button id="stop" class="danger">หยุด stream</button>
+    <button id="open-chat" data-i18n="openChat"></button>
+    <button id="stop" class="danger" data-i18n="stop"></button>
   </section>
 
   <div class="quality-row">
-    <label for="quality">คุณภาพภาพ</label>
+    <label for="quality" data-i18n="quality"></label>
     <select id="quality"></select>
   </div>
 
   <div class="monitor">
-    <span class="monitor-title">เสียงฝั่งฉัน</span>
+    <span class="monitor-title" data-i18n="monitorTitle"></span>
     <div class="row">
       <button id="monitor-mute" class="icon-btn" type="button">🔊</button>
-      <input id="monitor-volume" type="range" min="0" max="100" step="1" value="100" aria-label="เสียงฝั่งฉัน">
+      <input id="monitor-volume" type="range" min="0" max="100" step="1" value="100" data-i18n-aria="monitorTitle">
       <span id="monitor-label" class="muted monitor-label">100%</span>
     </div>
-    <p class="hint">ปรับแค่ที่คุณได้ยิน เพื่อนยังได้ยินเต็ม · เปิด volume ของ player ในเว็บไว้ 100% แล้วปรับที่นี่แทน</p>
+    <p class="hint" data-i18n="monitorHint"></p>
   </div>
 
   <p id="error" class="error" hidden></p>
-  <p class="hint shortcut-hint">ทางลัด: Alt+Shift+S = stream / ย้ายมาแท็บนี้</p>
+  <p class="hint shortcut-hint" data-i18n="shortcutHint"></p>
   <p id="version" class="version"></p>
 
+  <script src="i18n.js"></script>
   <script src="quality-presets.js"></script>
   <script src="quality-ui.js"></script>
   <script src="monitor.js"></script>

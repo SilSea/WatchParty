@@ -10,7 +10,7 @@
     "dev": "node --env-file=../.env --watch src/index.ts",
     "start": "node --env-file=../.env src/index.ts",
     "test": "node --env-file=../.env scripts/test-api.mjs",
-    "test:unit": "node scripts/test-client-ip.mjs",
+    "test:unit": "node scripts/test-client-ip.mjs && node scripts/test-i18n.mjs",
     "vendor": "node scripts/vendor.mjs",
     "postinstall": "node scripts/vendor.mjs",
     "up": "node --env-file=../.env scripts/up.mjs"

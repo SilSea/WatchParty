@@ -1,9 +1,16 @@
 const $ = (id) => document.getElementById(id)
+const { t, text } = WatchPartyI18n
 const DEFAULT_SERVER = 'http://localhost:3000'
 let windowId = null
 let currentTabId = null
 
+let lastParty = null
+let copiedTimer = null
+
 async function init() {
+  await WatchPartyI18n.init()
+  WatchPartyI18n.mountToggle($('lang'))
+  WatchPartyI18n.onChange(() => render(lastParty))
   $('version').textContent = `v${chrome.runtime.getManifest().version}`
   const saved = await chrome.storage.local.get(['name', 'server'])
   $('name').value = saved.name ?? ''
@@ -19,16 +26,17 @@ async function init() {
 }
 
 function render(party) {
+  lastParty = party
   const status = party?.status ?? 'idle'
   $('idle').hidden = status !== 'idle'
   $('starting').hidden = status !== 'starting'
   $('live').hidden = status !== 'live'
   $('error').hidden = !party?.error
-  $('error').textContent = party?.error ?? ''
+  $('error').textContent = party?.errorI18n ? text(party.errorI18n) : party?.error ?? ''
   if (status === 'live') {
-    $('code').textContent = party.code
+    $('live-status').textContent = t('liveRoom', { code: party.code })
     $('link').value = party.viewerUrl
-    $('viewers').textContent = party.viewers ?? 0
+    $('viewers').textContent = t('viewersWatching', { n: party.viewers ?? 0 })
     // Popup opened on another tab -> offer to move the stream here.
     $('switch-tab').hidden = currentTabId == null || currentTabId === party.tabId
   }
@@ -48,18 +56,18 @@ $('start').addEventListener('click', async () => {
   const title = $('title').value.trim() // empty = auto (YouTube video title, else tab title)
 
   const res = await chrome.runtime.sendMessage({ target: 'background', type: 'start', tabId: tab.id, server, name, title })
-  if (res?.error) render({ status: 'idle', error: res.error })
+  if (res?.error) render({ status: 'idle', error: res.error, errorI18n: res.errorI18n })
 })
 
 $('switch-tab').addEventListener('click', async () => {
   $('switch-tab').disabled = true
-  $('switch-tab').textContent = 'กำลังย้าย…'
+  $('switch-tab').textContent = t('switching')
   const res = await chrome.runtime.sendMessage({ target: 'background', type: 'switch', tabId: currentTabId })
   $('switch-tab').disabled = false
-  $('switch-tab').textContent = 'ย้าย stream มาแท็บนี้'
+  $('switch-tab').textContent = t('switchTab')
   if (res?.error) {
     $('error').hidden = false
-    $('error').textContent = res.error
+    $('error').textContent = res.errorI18n ? text(res.errorI18n) : res.error
   }
 })
 
@@ -77,8 +85,9 @@ $('open-chat').addEventListener('click', () => {
 
 $('copy').addEventListener('click', async () => {
   await navigator.clipboard.writeText($('link').value)
-  $('copy').textContent = 'Copied'
-  setTimeout(() => { $('copy').textContent = 'Copy' }, 1500)
+  $('copy').textContent = t('copied')
+  clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => { $('copy').textContent = t('copy') }, 1500)
 })
 
 init()

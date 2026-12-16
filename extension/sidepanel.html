@@ -6,37 +6,38 @@
 </head>
 <body>
   <header>
-    <div id="status" class="status idle">ยังไม่ได้เริ่ม stream</div>
+    <div class="top"><div id="status" class="status idle"></div><div id="lang"></div></div>
     <div id="members" class="members"></div>
     <div id="stream-tab" class="stream-tab"></div>
     <form id="party-title-form" class="party-title" hidden>
-      <label for="party-title">ชื่อเรื่องที่เพื่อนเห็น</label>
+      <label for="party-title" data-i18n="partyTitle"></label>
       <div class="row">
         <input id="party-title" maxlength="200" autocomplete="off">
-        <button type="submit">ตั้ง</button>
+        <button type="submit" data-i18n="saveTitle"></button>
       </div>
       <div class="title-meta">
         <span id="title-mode" class="muted"></span>
-        <button id="party-title-auto" type="button" class="link-btn" hidden>ใช้ชื่อคลิป YouTube</button>
+        <button id="party-title-auto" type="button" class="link-btn" data-i18n="useYouTubeTitle" hidden></button>
       </div>
     </form>
     <div id="stats" class="stats" hidden></div>
     <div class="quality">
-      <span>คุณภาพภาพ</span>
-      <select id="quality" aria-label="คุณภาพภาพ"></select>
+      <span data-i18n="quality"></span>
+      <select id="quality" data-i18n-aria="quality"></select>
     </div>
-    <div class="monitor" title="ปรับแค่ที่คุณได้ยิน เพื่อนยังได้ยินเต็ม">
-      <span>เสียงฝั่งฉัน</span>
+    <div class="monitor" data-i18n-title="monitorHintShort">
+      <span data-i18n="monitorTitle"></span>
       <button id="monitor-mute" class="icon-btn" type="button">🔊</button>
-      <input id="monitor-volume" type="range" min="0" max="100" step="1" value="100" aria-label="เสียงฝั่งฉัน">
+      <input id="monitor-volume" type="range" min="0" max="100" step="1" value="100" data-i18n-aria="monitorTitle">
       <span id="monitor-label">100%</span>
     </div>
   </header>
   <ul id="messages"></ul>
   <form id="chat-form">
-    <input id="chat-input" maxlength="500" placeholder="พิมพ์ข้อความ…" autocomplete="off" disabled>
-    <button type="submit" disabled>ส่ง</button>
+    <input id="chat-input" maxlength="500" data-i18n-placeholder="chatPlaceholder" autocomplete="off" disabled>
+    <button type="submit" data-i18n="send" disabled></button>
   </form>
+  <script src="i18n.js"></script>
   <script src="quality-presets.js"></script>
   <script src="quality-ui.js"></script>
   <script src="monitor.js"></script>

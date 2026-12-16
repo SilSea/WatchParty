@@ -1,19 +1,23 @@
 // Host chat + member list. Reads state from chrome.storage.session (written by background.js).
 const $ = (id) => document.getElementById(id)
+const { t, text } = WatchPartyI18n
+let lastParty = null
+let lastChat = []
 
 function renderParty(party) {
+  lastParty = party
   const status = party?.status ?? 'idle'
   const live = status === 'live'
   const el = $('status')
   if (live && party.connection === 'reconnecting') {
     el.className = 'status reconnecting'
-    el.textContent = 'การเชื่อมต่อหลุด กำลังต่อใหม่…'
+    el.textContent = t('statusReconnecting')
   } else if (live) {
     el.className = 'status live'
-    el.textContent = `กำลัง stream · ห้อง ${party.code} · ${party.viewers ?? 0} คนดู`
+    el.textContent = t('statusLive', { code: party.code, n: party.viewers ?? 0 })
   } else {
     el.className = 'status idle'
-    el.textContent = status === 'starting' ? 'กำลังเริ่ม…' : 'ยังไม่ได้เริ่ม stream — เริ่มจากปุ่มใน popup'
+    el.textContent = status === 'starting' ? t('starting') : t('statusIdle')
   }
   renderStats(live ? party.stats : null)
   $('members').replaceChildren(
@@ -23,21 +27,21 @@ function renderParty(party) {
   $('chat-form').querySelector('button').disabled = !live
 }
 
-// e.g. "ส่ง 1080p · 30 fps (ต้นทาง 30) · 5.8 Mbps · H264 hardware · อัตโนมัติ" + a warning line when limited.
+// e.g. "Sending 1080p · 30 fps (source 30) · 5.8 Mbps · VP8 software (CPU) · Auto: 1080p 30fps" + a hint line.
 function renderStats(s) {
   const el = $('stats')
   el.hidden = !s
   if (!s) return
   if (s.paused) {
-    el.replaceChildren('ยังไม่มีคนดู — พักการ encode ไว้')
+    el.replaceChildren(t('statsPaused'))
     return
   }
-  const enc = s.hardware === true ? 'hardware' : s.hardware === false ? 'software (CPU)' : ''
+  const enc = s.hardware === true ? t('encHardware') : s.hardware === false ? t('encSoftware') : ''
   const parts = [
-    `ส่ง ${s.height || '?'}p · ${s.sendFps} fps (ต้นทาง ${s.sourceFps})`,
+    t('statsSend', { h: s.height || '?', fps: s.sendFps, src: s.sourceFps }),
     s.kbps != null ? `${(s.kbps / 1000).toFixed(1)} Mbps` : null,
     [s.codec?.toUpperCase(), enc].filter(Boolean).join(' '),
-    s.auto ? `อัตโนมัติ: ${WatchPartyQuality.PRESETS[s.preset]?.label ?? s.preset}` : null,
+    s.auto ? t('statsAuto', { preset: WatchPartyQuality.PRESETS[s.preset]?.label ?? s.preset }) : null,
   ].filter(Boolean)
   const line = document.createElement('div')
   line.textContent = parts.join(' · ')
@@ -45,22 +49,23 @@ function renderStats(s) {
   const expected = Math.min(WatchPartyQuality.PRESETS[s.preset]?.fps ?? 30, s.sourceFps || 30)
   if (s.limit === 'cpu') {
     hint.className = 'warn'
-    hint.textContent = 'เครื่องทำงานไม่ทัน (CPU) — ลองลดคุณภาพ'
+    hint.textContent = t('warnCpu')
   } else if (s.limit === 'bandwidth') {
     hint.className = 'warn'
-    hint.textContent = 'เน็ตขาออกไม่พอ — ลองลดคุณภาพ'
+    hint.textContent = t('warnBandwidth')
   } else if (s.sourceFps > 0 && s.sourceFps < 20 && expected >= 15) {
     hint.className = 'warn'
-    hint.textContent = 'browser จับภาพแท็บได้น้อย — ให้แท็บที่ stream มองเห็นได้ อย่าย่อหรือให้หน้าต่างอื่นบัง'
+    hint.textContent = t('warnSource')
   } else if (expected >= 15 && s.sendFps >= expected * 0.8) {
     hint.className = 'ok'
-    hint.textContent = 'ลื่นดี'
+    hint.textContent = t('statsOk')
   }
   el.replaceChildren(line, ...(hint.textContent ? [hint] : []))
 }
 
 // Log is capped at 100 entries, so re-rendering it whole is cheap and avoids diffing bugs.
 function renderChat(chat = []) {
+  lastChat = chat
   const list = $('messages')
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40
   list.replaceChildren(
@@ -68,7 +73,7 @@ function renderChat(chat = []) {
       const li = document.createElement('li')
       if (m.system) {
         li.className = 'system'
-        li.textContent = m.text
+        li.textContent = m.key ? text(m) : m.text
       } else {
         if (m.self) li.className = 'self'
         const who = Object.assign(document.createElement('span'), { className: 'who', textContent: m.from })
@@ -93,11 +98,14 @@ $('chat-form').addEventListener('submit', async (e) => {
   const res = await chrome.runtime.sendMessage({ target: 'background', type: 'chat-send', text })
   if (res?.error) {
     $('chat-input').value = text
-    alert(res.error)
+    alert(res.errorI18n ? text(res.errorI18n) : res.error)
   }
 })
 
 ;(async () => {
+  await WatchPartyI18n.init()
+  WatchPartyI18n.mountToggle($('lang'))
+  WatchPartyI18n.onChange(() => { renderParty(lastParty); renderChat(lastChat) })
   const { party, chat } = await chrome.storage.session.get(['party', 'chat'])
   renderParty(party)
   renderChat(chat)

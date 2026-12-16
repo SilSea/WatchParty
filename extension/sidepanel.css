@@ -42,3 +42,7 @@ button:disabled, input:disabled { opacity: 0.4; cursor: not-allowed; }
 .party-title button[type=submit] { font: inherit; border: 0; border-radius: 6px; padding: 5px 10px; background: #2b3245; color: #e8eaf0; cursor: pointer; }
 .title-meta { display: flex; justify-content: space-between; gap: 6px; }
 .link-btn { background: none; border: 0; color: #7aa2ff; padding: 0; font: inherit; cursor: pointer; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.lang-toggle { display: inline-flex; border: 1px solid #262b36; border-radius: 6px; overflow: hidden; flex: none; }
+.lang-btn { padding: 2px 8px; border: 0; border-radius: 0; background: transparent; color: #8a93a6; font-size: 11px; }
+.lang-btn[aria-pressed="true"] { background: #6c8cff; color: #fff; }

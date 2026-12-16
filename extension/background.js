@@ -3,8 +3,15 @@
 //   party: status, room info, members, connection
 //   chat:  last MAX_CHAT_LOG messages (side panel renders it)
 
-importScripts('title-utils.js')
+importScripts('title-utils.js', 'i18n.js')
 const { youtubeTitle, cleanTitle } = WatchPartyTitle
+const { t, i18nError } = WatchPartyI18n
+WatchPartyI18n.init() // language for errors / system messages (pages re-translate stored keys)
+
+/** State patch for an error; keeps the translation key so pages can show it in the current language. */
+const errorPatch = (err) => ({ error: err?.message ?? String(err), errorI18n: err?.i18n ?? null })
+/** Chat system message in the current language, with its key for re-translation. */
+const systemMsg = (key, vars) => ({ system: true, key, vars, text: t(key, vars), ts: Date.now() })
 
 const MAX_CHAT_LOG = 100
 const TITLE_DEBOUNCE_MS = 1500 // YouTube updates the tab title a moment after navigating
@@ -23,7 +30,8 @@ const IDLE = {
   members: [],
   viewers: 0,
   stats: null,
-  error: null,
+  error: null, // text in the language at the time
+  errorI18n: null, // { key, vars } when the error is one of ours
 }
 
 // Serialize storage read-modify-write so concurrent events (chat bursts, joins) don't overwrite each other.
@@ -79,27 +87,27 @@ async function api(server, path, body) {
       body: JSON.stringify(body),
     })
   } catch {
-    throw new Error(`ต่อ server ไม่ได้ (${server}) — เปิด server อยู่ไหม และ URL ถูกไหม`)
+    throw i18nError('errServerDown', { server })
   }
   const data = await res.json().catch(() => ({}))
-  if (res.status === 502) throw new Error('Server ต่อ LiveKit ไม่ได้ — เปิด docker compose อยู่ไหม')
-  if (res.status === 429) throw new Error('เรียก server ถี่เกินไป รอสักครู่แล้วลองใหม่')
-  if (res.status === 503) throw new Error('Server มีห้องเปิดอยู่เต็มแล้ว (MAX_ROOMS) — ปิดห้องเก่าก่อน')
-  if (!res.ok) throw new Error(data.error ?? data.message ?? `Server error ${res.status}`)
+  if (res.status === 502) throw i18nError('errLivekit')
+  if (res.status === 429) throw i18nError('errRateLimited')
+  if (res.status === 503) throw i18nError('errServerFull')
+  if (!res.ok) throw data.error || data.message ? new Error(data.error ?? data.message) : i18nError('errServer', { status: res.status })
   return data
 }
 
 // Turn Chrome's tab-capture errors into something actionable.
 function friendlyCaptureError(message) {
-  if (/active stream/i.test(message)) return 'แท็บนี้ถูกจับภาพอยู่แล้ว — หยุดของเดิมก่อน หรือปิดแล้วเปิดแท็บใหม่'
-  if (/not been invoked|activeTab/i.test(message)) return 'ให้กด icon Watch Party บนแท็บที่จะ stream แล้วกดเริ่มใหม่'
-  if (/chrome pages|cannot be captured/i.test(message)) return 'หน้านี้จับภาพไม่ได้ (หน้าของ browser เอง) — เปิดเว็บวิดีโอก่อน'
-  return message
+  if (/active stream/i.test(message)) return i18nError('errCaptureActive')
+  if (/not been invoked|activeTab/i.test(message)) return i18nError('errCaptureInvoke')
+  if (/chrome pages|cannot be captured/i.test(message)) return i18nError('errCaptureBrowserPage')
+  return new Error(message)
 }
 
 async function startParty({ tabId, server, name, title }) {
   const current = await getState()
-  if (current.status === 'live' || current.status === 'starting') throw new Error('กำลัง stream อยู่แล้ว')
+  if (current.status === 'live' || current.status === 'starting') throw i18nError('errAlreadyLive')
 
   const tab = await chrome.tabs.get(tabId).catch(() => null)
   const typed = cleanTitle(title)
@@ -116,7 +124,7 @@ async function startParty({ tabId, server, name, title }) {
       // Allowed because the user just opened our popup on this tab (activeTab invocation).
       streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId })
     } catch (err) {
-      throw new Error(friendlyCaptureError(err.message ?? String(err)))
+      throw friendlyCaptureError(err.message ?? String(err))
     }
     const room = await api(server, '/api/rooms', { name, title })
     await setState({ code: room.code, hostKey: room.hostKey, viewerUrl: room.viewerUrl })
@@ -133,14 +141,14 @@ async function startParty({ tabId, server, name, title }) {
       quality,
       codec,
     })
-    if (!res?.ok) throw new Error(res?.error ?? 'Capture failed')
+    if (!res?.ok) throw res?.error ? friendlyCaptureError(res.error) : i18nError('errCaptureFailed')
 
     await chrome.action.setBadgeBackgroundColor({ color: '#e5484d' })
     await chrome.action.setBadgeText({ text: 'LIVE' })
     return await setState({ status: 'live' })
   } catch (err) {
     await stopParty()
-    return await setState({ error: err.message ?? String(err) })
+    return await setState(errorPatch(err))
   }
 }
 
@@ -158,20 +166,20 @@ async function stopParty() {
 /** Move the stream to another tab without leaving the room (viewers keep watching). */
 async function switchTab(tabId) {
   const state = await getState()
-  if (state.status !== 'live') throw new Error('ยังไม่ได้ stream')
+  if (state.status !== 'live') throw i18nError('errNotLive')
   if (state.tabId === tabId) return state
   let streamId
   try {
     // Allowed because the user just invoked us on this tab (popup or keyboard shortcut).
     streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId })
   } catch (err) {
-    throw new Error(friendlyCaptureError(err.message ?? String(err)))
+    throw friendlyCaptureError(err.message ?? String(err))
   }
   const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'switch', streamId })
-  if (!res?.ok) throw new Error(friendlyCaptureError(res?.error ?? 'ย้ายแท็บไม่สำเร็จ'))
+  if (!res?.ok) throw res?.error ? friendlyCaptureError(res.error) : i18nError('errSwitchFailed')
   const tab = await chrome.tabs.get(tabId).catch(() => null)
-  const next = await setState({ tabId, tabTitle: tab?.title ?? null, error: null })
-  await appendChat({ system: true, text: 'ย้าย stream มาแท็บใหม่แล้ว', ts: Date.now() })
+  const next = await setState({ tabId, tabTitle: tab?.title ?? null, error: null, errorI18n: null })
+  await appendChat(systemMsg('sysSwitched'))
   if (next.titleMode === 'auto') await syncTitleFromTab(tab)
   return getState()
 }
@@ -179,12 +187,12 @@ async function switchTab(tabId) {
 /** Push a new party title to the server (-> LiveKit room metadata -> every viewer). */
 async function setTitle(title, mode) {
   const state = await getState()
-  if (state.status !== 'live' && state.status !== 'starting') throw new Error('ยังไม่ได้ stream')
+  if (state.status !== 'live' && state.status !== 'starting') throw i18nError('errNotLive')
   title = cleanTitle(title)
-  if (!title) throw new Error('ชื่อว่างไม่ได้')
+  if (!title) throw i18nError('errEmptyTitle')
   if (title !== state.title) {
     await api(state.server, `/api/rooms/${state.code}/title`, { hostKey: state.hostKey, title })
-    await appendChat({ system: true, text: `กำลังเล่น: ${title}`, ts: Date.now() })
+    await appendChat(systemMsg('sysNowPlaying', { title }))
   }
   return setState({ title, ...(mode ? { titleMode: mode } : {}) })
 }
@@ -194,7 +202,7 @@ async function syncTitleFromTab(tab) {
   const state = await getState()
   if (state.status !== 'live' || state.titleMode !== 'auto' || tab?.id !== state.tabId) return
   const title = youtubeTitle(tab)
-  if (title && title !== state.title) await setTitle(title).catch((err) => setState({ error: err.message }))
+  if (title && title !== state.title) await setTitle(title).catch((err) => setState(errorPatch(err)))
 }
 
 async function setAutoTitle() {
@@ -209,9 +217,9 @@ async function sendChat(text) {
   text = String(text ?? '').trim().slice(0, 500)
   if (!text) return { ok: false }
   const state = await getState()
-  if (state.status !== 'live') throw new Error('ยังไม่ได้เริ่ม stream')
+  if (state.status !== 'live') throw i18nError('errNotStarted')
   const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'chat-send', text })
-  if (!res?.ok) throw new Error(res?.error ?? 'ส่งไม่สำเร็จ')
+  if (!res?.ok) throw res?.error ? new Error(res.error) : i18nError('errSendFailed')
   await appendChat({ from: state.name ?? 'Host', text, ts: Date.now(), self: true })
   return { ok: true }
 }
@@ -220,8 +228,8 @@ async function updateMembers(members) {
   const prev = (await getState()).members ?? []
   const prevIds = new Set(prev.map((m) => m.identity))
   const nextIds = new Set(members.map((m) => m.identity))
-  for (const m of members) if (!prevIds.has(m.identity)) await appendChat({ system: true, text: `${m.name} เข้าห้อง`, ts: Date.now() })
-  for (const m of prev) if (!nextIds.has(m.identity)) await appendChat({ system: true, text: `${m.name} ออกจากห้อง`, ts: Date.now() })
+  for (const m of members) if (!prevIds.has(m.identity)) await appendChat(systemMsg('sysJoined', { name: m.name }))
+  for (const m of prev) if (!nextIds.has(m.identity)) await appendChat(systemMsg('sysLeft', { name: m.name }))
   return setState({ members, viewers: members.length })
 }
 
@@ -241,11 +249,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     ended: async () => {
       if ((await getState()).status === 'idle') return
       await stopParty()
-      await setState({ error: msg.reason ?? null })
+      // offscreen sends reasonKey; plain reason kept for older callers
+      await setState(msg.reasonKey ? { error: t(msg.reasonKey), errorI18n: { key: msg.reasonKey } } : { error: msg.reason ?? null, errorI18n: null })
     },
   }[msg.type]
   if (!run) return
-  run().then(sendResponse, (err) => sendResponse({ error: err.message ?? String(err) }))
+  run().then(sendResponse, (err) => sendResponse({ error: err.message ?? String(err), errorI18n: err.i18n ?? null }))
   return true // async response
 })
 
@@ -305,6 +314,6 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
       await startParty({ tabId: tab.id, server: saved.server ?? 'http://localhost:3000', name: saved.name || 'Host', title: '' })
     }
   } catch (err) {
-    await setState({ error: err.message ?? String(err) })
+    await setState(errorPatch(err))
   }
 })

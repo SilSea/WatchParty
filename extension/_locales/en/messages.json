@@ -1,0 +1,5 @@
+{
+  "extName": { "message": "Watch Party" },
+  "extDescription": { "message": "Stream a browser tab to friends through your own LiveKit server." },
+  "cmdStreamThisTab": { "message": "Stream this tab (or move the running stream here)" }
+}

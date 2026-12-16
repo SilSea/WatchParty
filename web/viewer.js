@@ -7,13 +7,11 @@ const decoder = new TextDecoder()
 const video = $('video')
 const player = $('player')
 
-const WAITING_TEXT = 'รอ host เริ่ม stream…'
-const JOIN_ERRORS = {
-  404: 'ไม่พบห้องนี้ หรือห้องปิดไปแล้ว',
-  409: 'ห้องเต็มแล้ว',
-  429: 'ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่',
-  502: 'Server มีปัญหา (ต่อ LiveKit ไม่ได้) ลองใหม่อีกครั้ง',
-}
+const { t } = WatchPartyI18n
+const JOIN_ERRORS = { 404: 'errNotFound', 409: 'errFull', 429: 'errRateLimited', 502: 'errLivekit' }
+/** Error whose text can be re-translated: err.i18n = { key, vars }. */
+const i18nError = (key, vars) => Object.assign(new Error(t(key, vars)), { i18n: { key, vars } })
+const joinError = (status) => (JOIN_ERRORS[status] ? i18nError(JOIN_ERRORS[status]) : i18nError('errJoin', { status }))
 const ICONS = {
   volUp: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
   volDown: 'M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z',
@@ -24,16 +22,30 @@ const ICONS = {
 
 let room = null
 
+// =================== Language ===================
+WatchPartyI18n.apply()
+WatchPartyI18n.mountToggle($('lang'))
+WatchPartyI18n.onChange(() => {
+  // Re-translate everything rendered from code.
+  if (joinErr) $('join-error').textContent = t(joinErr.key, joinErr.vars)
+  renderWaiting()
+  for (const li of $('messages').querySelectorAll('li.system')) if (li._i18n) li.textContent = t(li._i18n.key, li._i18n.vars)
+  updateCount()
+  updateHost()
+  applyVolume()
+  renderFullscreenTitle()
+})
+
 // =================== Join ===================
 $('join-code').textContent = code
 $('name').value = localStorage.getItem('wp-name') ?? ''
 
 // Show the room title before joining (also tells us early if the room is gone).
 fetch(`/api/rooms/${code}`)
-  .then((r) => (r.ok ? r.json() : Promise.reject(new Error(JOIN_ERRORS[r.status] ?? JOIN_ERRORS[404]))))
+  .then((r) => (r.ok ? r.json() : Promise.reject(i18nError(JOIN_ERRORS[r.status] ?? 'errNotFound'))))
   .then((info) => { $('join-title').textContent = info.title; document.title = `${info.title} · Watch Party` })
   .catch((err) => {
-    showJoinError(err.message)
+    showJoinError(err)
     $('join-form').querySelector('button').disabled = true
   })
 
@@ -46,13 +58,15 @@ $('join-form').addEventListener('submit', async (e) => {
   try {
     await join(name)
   } catch (err) {
-    showJoinError(err.message ?? String(err))
+    showJoinError(err)
     $('join-form').querySelector('button').disabled = false
   }
 })
 
-function showJoinError(msg) {
-  $('join-error').textContent = msg
+let joinErr = null // { key, vars } of the shown join error, for language switches
+function showJoinError(err) {
+  joinErr = err?.i18n ?? null
+  $('join-error').textContent = err?.message ?? String(err)
   $('join-error').hidden = false
 }
 
@@ -62,7 +76,7 @@ async function join(name) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name }),
   })
-  if (!res.ok) throw new Error(JOIN_ERRORS[res.status] ?? `เข้าห้องไม่ได้ (${res.status})`)
+  if (!res.ok) throw joinError(res.status)
   const info = await res.json()
 
   room = new Room({ adaptiveStream: true, dynacast: true })
@@ -70,36 +84,34 @@ async function join(name) {
     .on(RoomEvent.TrackSubscribed, onTrackSubscribed)
     .on(RoomEvent.TrackUnsubscribed, (track) => {
       track.detach()
-      if (track.kind === Track.Kind.Video) showWaiting(WAITING_TEXT)
+      if (track.kind === Track.Kind.Video) showWaiting('waitingHost')
     })
     .on(RoomEvent.ParticipantConnected, (p) => {
-      system(`${displayName(p)} เข้าห้อง`)
+      system('sysJoined', { name: displayName(p) })
       updateCount()
       updateHost()
     })
     .on(RoomEvent.ParticipantDisconnected, (p) => {
-      system(`${displayName(p)} ออกจากห้อง`)
+      system('sysLeft', { name: displayName(p) })
       updateCount()
       updateHost()
-      if (isHost(p)) showWaiting('host หลุดออกจากห้อง รอ host กลับมา…')
+      if (isHost(p)) showWaiting('hostLeftWaiting')
     })
     .on(RoomEvent.DataReceived, onData)
     .on(RoomEvent.RoomMetadataChanged, (metadata) => {
       const title = titleFromMetadata(metadata)
       if (!title || title === $('title').textContent) return
       setTitle(title)
-      system(`กำลังเล่น: ${title}`)
+      system('sysNowPlaying', { title })
     })
     .on(RoomEvent.AudioPlaybackStatusChanged, updateUnmute)
     .on(RoomEvent.VideoPlaybackStatusChanged, updateUnmute)
-    .on(RoomEvent.Reconnecting, () => system('การเชื่อมต่อหลุด กำลังต่อใหม่…'))
-    .on(RoomEvent.Reconnected, () => system('ต่อกลับมาแล้ว'))
+    .on(RoomEvent.Reconnecting, () => system('sysReconnecting'))
+    .on(RoomEvent.Reconnected, () => system('sysReconnected'))
     .on(RoomEvent.Disconnected, (reason) => {
-      const text = reason === DisconnectReason.ROOM_DELETED
-        ? 'host ปิดห้องแล้ว'
-        : 'หลุดจากห้อง — โหลดหน้าใหม่เพื่อเข้าอีกครั้ง'
-      showWaiting(text, { spinner: false })
-      system(text)
+      const key = reason === DisconnectReason.ROOM_DELETED ? 'hostClosed' : 'disconnected'
+      showWaiting(key, { spinner: false })
+      system(key)
       $('chat-input').disabled = true
       $('chat-form').querySelector('button').disabled = true
     })
@@ -107,7 +119,7 @@ async function join(name) {
   try {
     await room.connect(info.livekitUrl, info.token)
   } catch (err) {
-    throw new Error(`เชื่อมต่อห้องไม่สำเร็จ (${err.message ?? err})`)
+    throw i18nError('errConnect', { detail: err.message ?? err })
   }
   setTitle(titleFromMetadata(room.metadata) ?? info.title)
   $('room-code').textContent = info.code
@@ -116,7 +128,7 @@ async function join(name) {
   $('party').hidden = false
   updateCount()
   updateHost()
-  system(`เข้าห้อง ${info.code} แล้ว`)
+  system('sysYouJoined', { code: info.code })
   showControls()
 
   // Unlock audio without awaiting: if the browser's autoplay policy doesn't allow sound yet,
@@ -152,13 +164,19 @@ function onTrackSubscribed(track) {
   track.attach(video) // audio + video share the <video> element
   if (track.kind === Track.Kind.Video) {
     $('waiting').hidden = true
-    $('waiting-text').textContent = WAITING_TEXT
+    waitingKey = 'waitingHost'
+    renderWaiting()
   }
   applyVolume()
 }
 
-function showWaiting(text, { spinner = true } = {}) {
-  $('waiting-text').textContent = text
+let waitingKey = 'waitingHost'
+function renderWaiting() {
+  $('waiting-text').textContent = t(waitingKey)
+}
+function showWaiting(key, { spinner = true } = {}) {
+  waitingKey = key
+  renderWaiting()
   $('waiting').querySelector('.spinner').hidden = !spinner
   $('waiting').hidden = false
   showControls()
@@ -166,17 +184,17 @@ function showWaiting(text, { spinner = true } = {}) {
 
 // =================== People ===================
 const isHost = (p) => p?.identity?.startsWith('host-') ?? false
-const displayName = (p) => `${p?.name || '?'}${isHost(p) ? ' (host)' : ''}`
+const displayName = (p) => `${p?.name || '?'}${isHost(p) ? ` ${t('hostTag')}` : ''}`
 
 function updateCount() {
   if (!room) return
   const viewers = [...room.remoteParticipants.values()].filter((p) => !isHost(p)).length + 1
-  $('count').textContent = `กำลังดู ${viewers} คน`
+  $('count').textContent = t('watching', { n: viewers })
 }
 
 function updateHost() {
   const host = room && [...room.remoteParticipants.values()].find(isHost)
-  $('host-name').textContent = host ? host.name || 'Host' : 'host ยังไม่อยู่ในห้อง'
+  $('host-name').textContent = host ? host.name || 'Host' : t('hostAbsent')
   setAvatar($('host-avatar'), host?.name || '?')
 }
 
@@ -211,10 +229,10 @@ $('chat-form').addEventListener('submit', async (e) => {
   $('chat-input').value = ''
   try {
     await room.localParticipant.publishData(encoder.encode(JSON.stringify({ t: 'chat', text })), { reliable: true })
-    addMessage(room.localParticipant.name || 'ฉัน', text, { self: true })
+    addMessage(room.localParticipant.name || t('me'), text, { self: true })
   } catch {
     $('chat-input').value = text
-    system('ส่งข้อความไม่สำเร็จ')
+    system('sysSendFailed')
   }
 })
 
@@ -237,10 +255,12 @@ function addMessage(name, text, { host = false, self = false } = {}) {
   appendLi(li)
 }
 
-function system(text) {
+/** System line in the chat; keeps its key so a language switch re-translates it. */
+function system(key, vars) {
   const li = document.createElement('li')
   li.className = 'system'
-  li.textContent = text
+  li._i18n = { key, vars }
+  li.textContent = t(key, vars)
   appendLi(li)
 }
 
@@ -263,7 +283,7 @@ function applyVolume() {
   $('volume').value = String(muted ? 0 : volume)
   const off = muted || volume === 0
   $('mute-icon').setAttribute('d', off ? ICONS.volOff : volume < 0.5 ? ICONS.volDown : ICONS.volUp)
-  $('mute-btn').title = off ? 'เปิดเสียง (m)' : 'ปิดเสียง (m)'
+  $('mute-btn').title = off ? t('unmute') : t('mute')
 }
 function setVolume(v) {
   volume = Math.min(1, Math.max(0, v))
@@ -293,10 +313,14 @@ function toggleFullscreen() {
 }
 $('fullscreen-btn').addEventListener('click', toggleFullscreen)
 video.addEventListener('dblclick', toggleFullscreen)
+function renderFullscreenTitle() {
+  $('fullscreen-btn').title = document.fullscreenElement === player ? t('fullscreenExit') : t('fullscreen')
+}
+renderFullscreenTitle()
 document.addEventListener('fullscreenchange', () => {
   const fs = document.fullscreenElement === player
   $('fullscreen-icon').setAttribute('d', fs ? ICONS.fullscreenExit : ICONS.fullscreen)
-  $('fullscreen-btn').title = fs ? 'ออกจากเต็มจอ (f)' : 'เต็มจอ (f)'
+  renderFullscreenTitle()
 })
 
 if (!document.pictureInPictureEnabled) $('pip-btn').hidden = true
@@ -351,9 +375,11 @@ document.addEventListener('keydown', (e) => {
   showControls()
 })
 
+let copyTimer = null
 $('copy-link').addEventListener('click', async () => {
   await navigator.clipboard.writeText(`${location.origin}/r/${code}`).catch(() => {})
-  const label = $('copy-link').querySelector('span')
-  label.textContent = 'คัดลอกแล้ว'
-  setTimeout(() => { label.textContent = 'คัดลอกลิงก์' }, 1500)
+  const label = $('copy-label')
+  label.textContent = t('copied')
+  clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => { label.textContent = t('copyLink') }, 1500)
 })

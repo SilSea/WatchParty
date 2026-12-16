@@ -13,6 +13,7 @@
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#6c8cff"/><path d="M12 9l12 7-12 7z" fill="#fff"/></svg>
       <span>Watch Party</span>
     </a>
+    <div id="lang"></div>
   </header>
 
   <!-- Join screen -->
@@ -20,11 +21,11 @@
     <div class="join-card">
       <svg class="join-logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#6c8cff"/><path d="M12 9l12 7-12 7z" fill="#fff"/></svg>
       <h1 id="join-title">Watch Party</h1>
-      <p class="muted">ห้อง <span id="join-code" class="code"></span></p>
+      <p class="muted"><span data-i18n="room"></span> <span id="join-code" class="code"></span></p>
       <form id="join-form">
-        <label for="name">ชื่อที่เพื่อนจะเห็น</label>
-        <input id="name" maxlength="40" required autocomplete="nickname" placeholder="ชื่อของคุณ">
-        <button type="submit" class="pill primary">เข้าห้อง</button>
+        <label for="name" data-i18n="nameLabel"></label>
+        <input id="name" maxlength="40" required autocomplete="nickname" data-i18n-placeholder="namePlaceholder">
+        <button type="submit" class="pill primary" data-i18n="join"></button>
       </form>
       <p id="join-error" class="error" hidden></p>
     </div>
@@ -37,32 +38,32 @@
 
       <div id="waiting" class="player-msg">
         <div class="spinner" aria-hidden="true"></div>
-        <span id="waiting-text">รอ host เริ่ม stream…</span>
+        <span id="waiting-text" data-i18n="waitingHost"></span>
       </div>
 
       <button id="unmute" class="unmute-pill" type="button" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
-        คลิกเพื่อเปิดเสียง
+        <span data-i18n="clickUnmute"></span>
       </button>
 
       <div class="controls" id="controls">
         <div class="controls-left">
           <div class="volume-wrap">
-            <button id="mute-btn" class="ctl" type="button" title="ปิดเสียง (m)" aria-label="ปิดเสียง">
+            <button id="mute-btn" class="ctl" type="button" data-i18n-aria="muteAria">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mute-icon" d=""/></svg>
             </button>
-            <input id="volume" type="range" min="0" max="1" step="0.02" value="1" aria-label="ระดับเสียง">
+            <input id="volume" type="range" min="0" max="1" step="0.02" value="1" data-i18n-aria="volume">
           </div>
           <span class="live-badge"><span class="dot"></span>LIVE</span>
         </div>
         <div class="controls-right">
-          <button id="theater-btn" class="ctl" type="button" title="โหมดโรงภาพยนตร์ (t)" aria-label="โหมดโรงภาพยนตร์">
+          <button id="theater-btn" class="ctl" type="button" data-i18n-title="theater" data-i18n-aria="theaterAria">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6H5c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 10H5V8h14v8z"/></svg>
           </button>
-          <button id="pip-btn" class="ctl" type="button" title="ภาพซ้อนภาพ" aria-label="ภาพซ้อนภาพ">
+          <button id="pip-btn" class="ctl" type="button" data-i18n-title="pip" data-i18n-aria="pip">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg>
           </button>
-          <button id="fullscreen-btn" class="ctl" type="button" title="เต็มจอ (f)" aria-label="เต็มจอ">
+          <button id="fullscreen-btn" class="ctl" type="button" data-i18n-aria="fullscreenAria">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path id="fullscreen-icon" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
           </button>
         </div>
@@ -78,28 +79,29 @@
           <div id="count" class="muted small"></div>
         </div>
         <div class="channel-actions">
-          <span class="chip">ห้อง <b id="room-code"></b></span>
+          <span class="chip"><span data-i18n="room"></span> <b id="room-code"></b></span>
           <button id="copy-link" class="pill" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
-            <span>คัดลอกลิงก์</span>
+            <span id="copy-label" data-i18n="copyLink"></span>
           </button>
         </div>
       </div>
     </section>
 
     <aside class="chat">
-      <div class="chat-header">แชทสด</div>
+      <div class="chat-header" data-i18n="liveChat"></div>
       <ul id="messages"></ul>
       <form id="chat-form" class="chat-form">
         <div id="me-avatar" class="avatar sm"></div>
-        <input id="chat-input" maxlength="500" placeholder="แชท…" autocomplete="off">
-        <button type="submit" class="ctl send" title="ส่ง" aria-label="ส่ง">
+        <input id="chat-input" maxlength="500" data-i18n-placeholder="chatPlaceholder" autocomplete="off">
+        <button type="submit" class="ctl send" data-i18n-title="send" data-i18n-aria="send">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
         </button>
       </form>
     </aside>
   </main>
 
+  <script src="/i18n.js"></script>
   <script src="/vendor/livekit-client.umd.js"></script>
   <script src="/viewer.js"></script>
 </body>

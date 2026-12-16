@@ -17,6 +17,8 @@ Host (extension) --WebRTC--> LiveKit SFU --WebRTC--> Friends (web page)
   Other sites' tab titles are never sent automatically.
 - **Host monitor volume**: mute/turn down your own speakers; friends still hear full volume.
 - **Viewer page**: YouTube-like player, theater mode, fullscreen, picture-in-picture, chat.
+- **Thai and English**: extension and viewer page follow the browser language; switch with the TH | EN
+  button (remembered per browser).
 
 DRM-protected sites (Netflix, Disney+, ...) show a black picture to viewers; this project does not try to bypass DRM.
 

@@ -1,0 +1,5 @@
+{
+  "extName": { "message": "Watch Party" },
+  "extDescription": { "message": "สตรีมแท็บใน browser ให้เพื่อนดูด้วยกัน ผ่าน LiveKit server ของคุณเอง" },
+  "cmdStreamThisTab": { "message": "สตรีมแท็บนี้ (หรือย้ายสตรีมที่กำลังเล่นมาแท็บนี้)" }
+}
