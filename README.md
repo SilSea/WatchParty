@@ -52,54 +52,98 @@ Open a video tab, click the extension icon, **Start**, and send the link to frie
 
 ## Put it on the internet
 
-Two parts must be reachable from outside:
+What must be reachable from outside:
 
-| Part | Protocol | Notes |
+| Part | Protocol | How |
 |---|---|---|
-| Viewer page + API (token server, `:3000`) | HTTPS | behind a reverse proxy / CDN; never expose `:3000` as plain HTTP |
-| LiveKit signaling (`:7880`, path `/rtc`) | WSS | same; block every other path (the LiveKit API lives under `/twirp`) |
-| LiveKit media (`RTC_UDP_PORT`) | **UDP** | direct, not through a CDN. **Same port number outside and inside** |
+| Viewer page + API (token server) | HTTPS | through Caddy (`TLS_MODE`), never `:3000` directly |
+| LiveKit signaling (path `/rtc`) | WSS | through Caddy; Caddy blocks the LiveKit API (`/twirp`) |
+| LiveKit media (`RTC_UDP_PORT`) | **UDP** | direct (no proxy or CDN can carry it). **Same port number outside and inside** |
+| LiveKit media fallback (`7881`) | TCP | optional, for viewers on networks that block UDP. Same number outside and inside |
 
-Why the same UDP number: LiveKit tells viewers "send media to `NODE_IP:RTC_UDP_PORT`". If the outside port differs
-from the one LiveKit listens on, viewers send to the wrong port and see no picture.
+Why the same number: LiveKit tells viewers "send media to `NODE_IP:port`". If the outside port differs from the one
+LiveKit listens on, viewers send to the wrong port and see no picture.
 
-### Example setup: DDNS relay + Cloudflare (no ports 80/443 needed)
+The media ports always connect straight to your server, so viewers can see its IP (or the relay's) even behind
+Cloudflare. Cloudflare protects the web part only.
 
-Works behind CGNAT if your DDNS provider offers a TCP/UDP relay with fixed outside ports.
-Below, `example.com`, `your-ddns-host.example.net` and ports `20001-20003` are placeholders: use your own.
+`:3000` and `:7880` listen on `127.0.0.1` only (`LOCAL_BIND`); the host's extension on the same PC uses them directly.
 
-1. **DDNS / router rules** (outside -> this PC):
+Pick the setup that matches your machine. Below, `example.com`, `your-ddns-host.example.net` and ports
+`20001`/`20003` are placeholders: use your own.
+
+### A. Public IP, no CDN (simplest)
+
+A VPS, or a home line with a public IP where you can forward ports. Caddy gets Let's Encrypt certificates itself.
+
+1. DNS: `watch.example.com` and `lk.example.com` -> A record to your public IP.
+2. Open / forward (same number outside and inside): TCP `80`, `443`, `7881`; UDP `RTC_UDP_PORT`.
+3. `.env`:
+   ```env
+   TLS_MODE=direct
+   WATCH_HOST=watch.example.com
+   LK_HOST=lk.example.com
+   CLIENT_IP_HEADER=x-forwarded-for
+   PUBLIC_URL=https://watch.example.com
+   LIVEKIT_URL=wss://lk.example.com
+   LIVEKIT_HOST_URL=ws://localhost:7880
+   NODE_IP=203.0.113.10                        # your public IP, or NODE_IP_HOST=<ddns name> if it changes
+   RTC_UDP_PORT=7882
+   ```
+4. `npm run up` (in `server/`). On Linux also `sudo systemctl enable docker` so it all starts at boot.
+
+### B. Public IP + Cloudflare proxy
+
+As A, but the web part goes through Cloudflare (hides the web origin, adds DDoS protection and WAF).
+
+1. Cloudflare DNS: `watch` and `lk` -> your IP, **Proxied**.
+2. Certificates in `deploy/certs/` (see `deploy/certs/README.md`): Cloudflare Origin Certificate + key, and
+   Cloudflare's origin-pull CA.
+3. Cloudflare:
+   - SSL/TLS -> Origin Server -> **Authenticated Origin Pulls**: on. Caddy then refuses every connection that
+     doesn't come from Cloudflare, which is what makes `CF-Connecting-IP` trustworthy.
+   - Configuration Rule for the two hostnames: SSL **Full (strict)**.
+   - Security rules (WAF) -> custom rule, action **Block** (extra layer; Caddy blocks `/twirp` too):
+     `(http.host eq "lk.example.com" and not starts_with(http.request.uri.path, "/rtc"))`
+4. Open / forward: TCP `CADDY_PORT` (and `7881`), UDP `RTC_UDP_PORT`. With `CADDY_PORT=443` no Origin Rule is
+   needed; any other port needs an Origin Rule that rewrites the destination port to it.
+5. `.env`: as in A, but
+   ```env
+   TLS_MODE=cloudflare
+   CLIENT_IP_HEADER=cf-connecting-ip
+   CADDY_PORT=443
+   ```
+
+### C. No public IP: DDNS relay with fixed ports + Cloudflare
+
+Works behind CGNAT if your DDNS provider offers a TCP/UDP relay with fixed outside ports. Same as B, plus:
+
+1. Relay rules (outside -> this PC):
 
    | Outside | Protocol | Inside |
    |---|---|---|
-   | 20001 | TCP | `:3000` (viewer page + API) |
-   | 20002 | TCP | `:7880` (LiveKit signaling) |
-   | 20003 | UDP | `:20003` (media, same number) |
+   | 20001 | TCP | `CADDY_PORT` (e.g. `8443`): Caddy, for both hostnames |
+   | 20003 | UDP | `20003` (media, same number) |
 
-2. **Cloudflare** (domain on Cloudflare DNS):
-   - DNS: `watch` and `lk` -> CNAME to `your-ddns-host.example.net`, **Proxied**.
-   - Origin Rules: hostname `watch.example.com` -> rewrite port to `20001`; `lk.example.com` -> `20002`.
-   - SSL/TLS for these two hostnames: **Flexible** (the origin speaks plain HTTP), via a Configuration Rule.
-   - Security rules (WAF) -> custom rule, action **Block**:
-     `(http.host eq "lk.example.com" and not starts_with(http.request.uri.path, "/rtc"))`
-3. **Windows Firewall** (admin PowerShell):
+2. Cloudflare DNS: `watch` and `lk` -> CNAME to `your-ddns-host.example.net`, **Proxied**.
+   Origin Rules: both hostnames -> rewrite destination port to `20001`.
+3. `.env`: as in B, with `CADDY_PORT=8443`, `RTC_UDP_PORT=20003`, `NODE_IP_HOST=your-ddns-host.example.net`.
+   Your media then also goes through the relay, so it needs bandwidth for the host's stream as well.
+4. Windows: Docker Desktop -> Settings -> General -> **Start Docker Desktop when you sign in**, and allow the ports
+   (admin PowerShell):
    ```powershell
-   New-NetFirewallRule -DisplayName "WatchParty web" -Direction Inbound -Protocol TCP -LocalPort 3000,7880 -Action Allow
+   New-NetFirewallRule -DisplayName "WatchParty https" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow
    New-NetFirewallRule -DisplayName "WatchParty media" -Direction Inbound -Protocol UDP -LocalPort 20003 -Action Allow
    ```
-4. **`.env`**:
-   ```env
-   PUBLIC_URL=https://watch.example.com
-   LIVEKIT_URL=wss://lk.example.com          # viewers
-   LIVEKIT_HOST_URL=ws://localhost:7880       # the host, on this PC
-   RTC_UDP_PORT=20003
-   NODE_IP_HOST=your-ddns-host.example.net    # LiveKit advertises this name's IP and follows changes
-   ```
-5. `npm run up`, then open a room link
-   **from a phone on mobile data** (not your home Wi-Fi) to check it really works from outside.
 
-With a plain public IP and port forwarding instead of a relay, set `NODE_IP` to that IP (or leave `NODE_IP_HOST`
-pointing at a DDNS name for it) and forward the same ports on the router.
+### Check it
+
+| Check | Expected |
+|---|---|
+| `curl https://watch.example.com/api/health` | `{"ok":true}` |
+| room link opened **on a phone on mobile data** (not your Wi-Fi) | picture + sound |
+| B/C: `curl -k https://<origin or relay>:<port>/api/health` straight, skipping Cloudflare | TLS error (no client certificate) |
+| `curl -X POST https://lk.example.com/twirp/x` | `403` |
 
 ### Relay / DDNS IP changes
 
@@ -123,7 +167,7 @@ new IP. A DNS failure keeps the current IP. Rooms that are live at that moment d
   through that proxy; otherwise anyone can send a fake header and get a fresh limit with every request.
   An unknown value stops the server at start-up.
 - `MAX_ROOMS` caps open rooms (`503` beyond it); `MAX_VIEWERS` caps viewers per room.
-- Add a Cloudflare WAF rule (see above) so the LiveKit API (`/twirp`) isn't reachable through the proxy.
+- Caddy blocks the LiveKit API (`/twirp`) on the public hostname; behind Cloudflare also add the WAF rule (setup B).
 
 ### Pinned versions
 
@@ -149,7 +193,10 @@ Quality starts low and sharpens over ~10-25 s while WebRTC measures the availabl
 | Symptom | Likely cause |
 |---|---|
 | Page opens but no picture | media UDP port not reachable, or outside/inside numbers differ, or wrong `NODE_IP` |
-| Page doesn't open from outside | DNS / Origin Rule / SSL mode, or the `:3000` rule |
+| Page doesn't open from outside | DNS / Origin Rule / SSL mode, the port rule to Caddy, or `docker logs watch-party-caddy-<mode>-1` |
+| Cloudflare error 525 (SSL handshake failed) | B/C: Authenticated Origin Pulls is off, so Caddy rejects Cloudflare; or the hostname isn't `WATCH_HOST`/`LK_HOST` |
+| Cloudflare error 526 (invalid certificate) | B/C: `deploy/certs/origin.pem` isn't a Cloudflare Origin Certificate covering that hostname |
+| Cloudflare error 521 / 522 | Caddy isn't running or the port rule doesn't reach `CADDY_PORT` |
 | Choppy, low fps (side panel says "browser captures few frames") | streamed tab hidden or minimized: keep it visible |
 | Side panel says CPU limited | lower the quality, or use H.264 (hardware encode) |
 | Black picture on Netflix etc. | DRM; not supported |

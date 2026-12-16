@@ -1,3 +1,6 @@
 .env
 node_modules/
 extension/vendor/
+# TLS certificates / private keys (TLS_MODE=cloudflare)
+deploy/certs/*
+!deploy/certs/README.md

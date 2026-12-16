@@ -1,0 +1,21 @@
+# TLS_MODE=direct: the server has a public IP and DNS points straight at it (no proxy).
+# Caddy gets and renews Let's Encrypt certificates itself (needs ports 80 + 443 open).
+# Set CLIENT_IP_HEADER=x-forwarded-for: Caddy replaces any X-Forwarded-For a client sends
+# with the address it saw.
+{
+	admin off
+}
+
+{$WATCH_HOST} {
+	reverse_proxy server:3000 {
+		# No Cloudflare here: drop a client-sent CF-Connecting-IP so nothing can mistake it for real.
+		header_up -CF-Connecting-IP
+	}
+}
+
+{$LK_HOST} {
+	# LiveKit's server API: only the token server needs it, over the internal Docker network.
+	@api path /twirp /twirp/*
+	respond @api 403
+	reverse_proxy livekit:7880
+}

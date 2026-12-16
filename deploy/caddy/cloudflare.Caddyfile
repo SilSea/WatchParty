@@ -1,0 +1,32 @@
+# TLS_MODE=cloudflare: Cloudflare proxy in front, SSL mode "Full (strict)".
+# - Serves a Cloudflare Origin Certificate (deploy/certs/origin.pem + origin.key).
+# - Requires Cloudflare's client certificate (Authenticated Origin Pulls,
+#   deploy/certs/origin-pull-ca.pem): connections that skip Cloudflare fail the TLS handshake,
+#   so the CF-Connecting-IP header the token server trusts can't be forged.
+# - Connections with an unknown name (SNI) get no certificate at all.
+{
+	admin off
+	auto_https off
+}
+
+(origin_tls) {
+	tls /certs/origin.pem /certs/origin.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /certs/origin-pull-ca.pem
+		}
+	}
+}
+
+https://{$WATCH_HOST}:443 {
+	import origin_tls
+	reverse_proxy server:3000
+}
+
+https://{$LK_HOST}:443 {
+	import origin_tls
+	# LiveKit's server API: only the token server needs it, over the internal Docker network.
+	@api path /twirp /twirp/*
+	respond @api 403
+	reverse_proxy livekit:7880
+}

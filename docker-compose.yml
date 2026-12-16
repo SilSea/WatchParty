@@ -19,7 +19,8 @@ services:
       NODE_IP_HOST: "${NODE_IP_HOST:-}"           # e.g. a DDNS / relay hostname
       NODE_IP_CHECK_SECONDS: "${NODE_IP_CHECK_SECONDS:-300}"
     ports:
-      - "7880:7880"                                        # signaling (WebSocket) + API; public only via a proxy
+      # Signaling (WebSocket) + API. Local only by default; the internet reaches it through Caddy.
+      - "${LOCAL_BIND:-127.0.0.1}:7880:7880"
       - "7881:7881"                                        # WebRTC TCP fallback (local only for now)
       - "${RTC_UDP_PORT:-7882}:${RTC_UDP_PORT:-7882}/udp"  # WebRTC UDP media
     volumes:
@@ -40,6 +41,38 @@ services:
       # Inside Docker, reach LiveKit by service name (localhost would be this container).
       LIVEKIT_API_URL: http://livekit:7880
     ports:
-      - "3000:3000"
+      - "${LOCAL_BIND:-127.0.0.1}:3000:3000"   # local only by default; the internet reaches it through Caddy
     depends_on:
       - livekit
+
+  # HTTPS in front of the token server + LiveKit signaling. Started by `npm run up` only when
+  # TLS_MODE is set (cloudflare | direct): each mode is a compose profile. See README.
+  caddy-cloudflare:
+    image: &caddy caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [cloudflare]
+    restart: unless-stopped
+    environment: &caddy-env
+      WATCH_HOST: ${WATCH_HOST:-}
+      LK_HOST: ${LK_HOST:-}
+    ports:
+      - "${CADDY_PORT:-8443}:443"
+    volumes:
+      - ./deploy/caddy/cloudflare.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/certs:/certs:ro
+    depends_on: [server, livekit]
+
+  caddy-direct:
+    image: *caddy
+    profiles: [direct]
+    restart: unless-stopped
+    environment: *caddy-env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/caddy/direct.Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data            # certificates + ACME account: keep them across restarts
+    depends_on: [server, livekit]
+
+volumes:
+  caddy-data:
