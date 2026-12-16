@@ -11,6 +11,7 @@ const WAITING_TEXT = 'รอ host เริ่ม stream…'
 const JOIN_ERRORS = {
   404: 'ไม่พบห้องนี้ หรือห้องปิดไปแล้ว',
   409: 'ห้องเต็มแล้ว',
+  429: 'ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่',
   502: 'Server มีปัญหา (ต่อ LiveKit ไม่ได้) ลองใหม่อีกครั้ง',
 }
 const ICONS = {
@@ -29,7 +30,7 @@ $('name').value = localStorage.getItem('wp-name') ?? ''
 
 // Show the room title before joining (also tells us early if the room is gone).
 fetch(`/api/rooms/${code}`)
-  .then((r) => (r.ok ? r.json() : Promise.reject(new Error(JOIN_ERRORS[404]))))
+  .then((r) => (r.ok ? r.json() : Promise.reject(new Error(JOIN_ERRORS[r.status] ?? JOIN_ERRORS[404]))))
   .then((info) => { $('join-title').textContent = info.title; document.title = `${info.title} · Watch Party` })
   .catch((err) => {
     showJoinError(err.message)

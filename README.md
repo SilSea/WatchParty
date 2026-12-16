@@ -93,13 +93,32 @@ Below, `example.com`, `your-ddns-host.example.net` and ports `20001-20003` are p
    LIVEKIT_URL=wss://lk.example.com          # viewers
    LIVEKIT_HOST_URL=ws://localhost:7880       # the host, on this PC
    RTC_UDP_PORT=20003
-   NODE_IP_HOST=your-ddns-host.example.net    # resolved to the relay IP by `npm run up`
+   NODE_IP_HOST=your-ddns-host.example.net    # LiveKit advertises this name's IP and follows changes
    ```
-5. `npm run up` (re-run it if the relay IP changes), then open a room link
+5. `npm run up`, then open a room link
    **from a phone on mobile data** (not your home Wi-Fi) to check it really works from outside.
 
 With a plain public IP and port forwarding instead of a relay, set `NODE_IP` to that IP (or leave `NODE_IP_HOST`
 pointing at a DDNS name for it) and forward the same ports on the router.
+
+### Relay / DDNS IP changes
+
+With `NODE_IP_HOST` set, the LiveKit container (`deploy/livekit-entry.sh`) resolves it at start, re-checks it every
+`NODE_IP_CHECK_SECONDS` (default 300) and, when the IP has changed on two checks in a row, restarts LiveKit with the
+new IP. A DNS failure keeps the current IP. Rooms that are live at that moment drop; the host starts again.
+
+### Abuse protection
+
+- Per-IP rate limits on the API (room create, join, lookup, title/close) and on all requests; the real IP comes
+  from Cloudflare's `CF-Connecting-IP`. Over the limit -> `429` with `Retry-After`.
+- `MAX_ROOMS` caps open rooms (`503` beyond it); `MAX_VIEWERS` caps viewers per room.
+- Add a Cloudflare WAF rule (see above) so the LiveKit API (`/twirp`) isn't reachable through the proxy.
+
+### Pinned versions
+
+Docker images are pinned by tag **and** digest (`docker-compose.yml`, `server/Dockerfile`) and npm packages by exact
+version + `package-lock.json`, so restarts and rebuilds never pick up an untested release. To upgrade: change the
+tag, `docker pull` it, copy the new digest, run the tests, commit.
 
 ### Bandwidth
 
@@ -132,4 +151,4 @@ Quality starts low and sharpens over ~10-25 s while WebRTC measures the availabl
 - [x] Step 4: Extension (tab capture + publish)
 - [x] Step 5: Chat (viewer page + host side panel)
 - [x] Step 6: Edge cases (room full, host leaves, room closed, friendly errors)
-- [~] Step 7: Expose to the internet: config + guide done; rate limiting and relay-IP watcher still to do
+- [x] Step 7: Expose to the internet (relay/DDNS + Cloudflare guide, rate limits, relay-IP watcher, Docker auto-start)

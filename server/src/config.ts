@@ -18,5 +18,14 @@ export const config = {
   livekitApiKey: required('LIVEKIT_API_KEY'),
   livekitApiSecret: required('LIVEKIT_API_SECRET'),
   maxViewers: Number(process.env.MAX_VIEWERS ?? 10),
+  // Abuse limits. Rates are per client IP per minute (real IP from Cloudflare's CF-Connecting-IP).
+  maxRooms: Number(process.env.MAX_ROOMS ?? 20), // open rooms at once (each can cost a lot of bandwidth)
+  rateLimit: {
+    global: Number(process.env.RATE_LIMIT_PER_MIN ?? 600), // every request, incl. viewer page assets
+    createRoom: Number(process.env.RATE_LIMIT_CREATE_PER_MIN ?? 20),
+    join: Number(process.env.RATE_LIMIT_JOIN_PER_MIN ?? 30),
+    lookup: Number(process.env.RATE_LIMIT_LOOKUP_PER_MIN ?? 60), // GET /api/rooms/:code (code guessing)
+    hostAction: Number(process.env.RATE_LIMIT_HOST_PER_MIN ?? 60), // title / close (wrong hostKey guessing)
+  },
   roomTtlMs: 12 * 60 * 60 * 1000,
 }

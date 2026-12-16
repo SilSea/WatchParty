@@ -83,6 +83,8 @@ async function api(server, path, body) {
   }
   const data = await res.json().catch(() => ({}))
   if (res.status === 502) throw new Error('Server ต่อ LiveKit ไม่ได้ — เปิด docker compose อยู่ไหม')
+  if (res.status === 429) throw new Error('เรียก server ถี่เกินไป รอสักครู่แล้วลองใหม่')
+  if (res.status === 503) throw new Error('Server มีห้องเปิดอยู่เต็มแล้ว (MAX_ROOMS) — ปิดห้องเก่าก่อน')
   if (!res.ok) throw new Error(data.error ?? data.message ?? `Server error ${res.status}`)
   return data
 }

@@ -76,6 +76,25 @@ check('room metadata updated', (await meta()).title === 'Episode 2')
 r = await req('POST', '/api/rooms/ZZZZZZ/title', { hostKey: room.hostKey, title: 'x' })
 check('title unknown room -> 404', r.status === 404)
 
+// Rate limits (keyed by CF-Connecting-IP; random test IPs so reruns don't collide)
+{
+  const ip = () => `198.51.100.${Math.floor(Math.random() * 250) + 1}`
+  const a = ip()
+  let b = ip()
+  while (b === a) b = ip()
+  const get = (who) => fetch(`${BASE}/api/rooms/${room.code}`, { headers: { 'cf-connecting-ip': who } })
+  const statuses = []
+  for (let i = 0; i < 61; i++) statuses.push((await get(a)).status)
+  check('lookup: 60/min allowed', statuses.slice(0, 60).every((s) => s === 200), statuses.join(','))
+  const last = await get(a)
+  check('lookup: 61st -> 429', statuses[60] === 429 && last.status === 429)
+  check('429 has message', /Too many requests/.test((await last.json()).error ?? ''))
+  check('429 has retry header', last.headers.get('retry-after') !== null)
+  check('other IP not limited', (await get(b)).status === 200)
+  const bad = await fetch(`${BASE}/api/rooms/${room.code}`, { headers: { 'cf-connecting-ip': 'not-an-ip' } })
+  check('invalid CF header falls back to socket IP', bad.status === 200)
+}
+
 r = await req('POST', `/api/rooms/${room.code}/close`, { hostKey: 'wrong' })
 check('close wrong key -> 403', r.status === 403)
 r = await req('POST', `/api/rooms/${room.code}/close`, { hostKey: room.hostKey })

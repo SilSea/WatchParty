@@ -39,6 +39,10 @@ export class RoomStore {
     return room
   }
 
+  get size(): number {
+    return this.#rooms.size
+  }
+
   get(code: string): Room | undefined {
     return this.#rooms.get(code.toUpperCase())
   }

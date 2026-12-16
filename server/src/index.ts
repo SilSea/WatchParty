@@ -1,7 +1,9 @@
+import { isIP } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
+import rateLimit from '@fastify/rate-limit'
 import { config } from './config.ts'
 import { RoomStore } from './rooms.ts'
 import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, setLiveKitRoomTitle } from './livekit.ts'
@@ -23,6 +25,26 @@ app.addHook('onRequest', async (req, reply) => {
 })
 app.options('/api/*', async (_req, reply) => reply.code(204).send())
 
+// Rate limits, keyed by the real client IP. Behind Cloudflare every request carries
+// CF-Connecting-IP; requests that skip Cloudflare fall back to the socket address.
+// (A client bypassing Cloudflare could fake the header, so per-IP limits are a speed bump;
+// MAX_ROOMS and the per-room viewer cap are the hard limits.)
+function clientIp(req: { headers: Record<string, unknown>; ip: string }): string {
+  const cf = req.headers['cf-connecting-ip']
+  return typeof cf === 'string' && isIP(cf) ? cf : req.ip
+}
+await app.register(rateLimit, {
+  global: true,
+  max: config.rateLimit.global,
+  timeWindow: '1 minute',
+  keyGenerator: clientIp,
+  errorResponseBuilder: (_req, ctx) => ({
+    statusCode: 429,
+    error: `Too many requests, try again in ${Math.ceil(ctx.ttl / 1000)} s`,
+  }),
+})
+const limit = (max: number) => ({ rateLimit: { max, timeWindow: '1 minute' } })
+
 const titleSchema = { type: 'string', maxLength: 200 }
 const hostKeySchema = { type: 'string', maxLength: 100 }
 const nameSchema = { type: 'string', minLength: 1, maxLength: 40, pattern: '\\S' } // not just spaces
@@ -38,6 +60,7 @@ app.get('/api/health', async () => ({ ok: true }))
 app.post<{ Body: { name: string; title?: string } }>(
   '/api/rooms',
   {
+    config: limit(config.rateLimit.createRoom),
     schema: {
       body: {
         type: 'object',
@@ -46,7 +69,8 @@ app.post<{ Body: { name: string; title?: string } }>(
       },
     },
   },
-  async (req) => {
+  async (req, reply) => {
+    if (rooms.size >= config.maxRooms) return reply.code(503).send({ error: 'Server busy: too many open rooms' })
     const room = rooms.create(req.body.title?.trim() || 'Watch Party')
     try {
       await createLiveKitRoom(room.code, room.title)
@@ -66,7 +90,7 @@ app.post<{ Body: { name: string; title?: string } }>(
   },
 )
 
-app.get<{ Params: { code: string } }>('/api/rooms/:code', { schema: { params: codeParams } }, async (req, reply) => {
+app.get<{ Params: { code: string } }>('/api/rooms/:code', { config: limit(config.rateLimit.lookup), schema: { params: codeParams } }, async (req, reply) => {
   const room = rooms.get(req.params.code)
   if (!room) return reply.code(404).send({ error: 'Room not found' })
   return { code: room.code, title: room.title }
@@ -76,6 +100,7 @@ app.get<{ Params: { code: string } }>('/api/rooms/:code', { schema: { params: co
 app.post<{ Params: { code: string }; Body: { name: string } }>(
   '/api/rooms/:code/join',
   {
+    config: limit(config.rateLimit.join),
     schema: {
       params: codeParams,
       body: { type: 'object', required: ['name'], properties: { name: nameSchema } },
@@ -105,6 +130,7 @@ app.post<{ Params: { code: string }; Body: { name: string } }>(
 app.post<{ Params: { code: string }; Body: { hostKey: string; title: string } }>(
   '/api/rooms/:code/title',
   {
+    config: limit(config.rateLimit.hostAction),
     schema: {
       params: codeParams,
       body: {
@@ -134,6 +160,7 @@ app.post<{ Params: { code: string }; Body: { hostKey: string; title: string } }>
 app.post<{ Params: { code: string }; Body: { hostKey: string } }>(
   '/api/rooms/:code/close',
   {
+    config: limit(config.rateLimit.hostAction),
     schema: {
       params: codeParams,
       body: { type: 'object', required: ['hostKey'], properties: { hostKey: hostKeySchema } },
@@ -155,7 +182,7 @@ await app.register(fastifyStatic, {
   root: webDir,
   prefix: '/',
   cacheControl: false,
-  setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+  setHeaders: (reply) => reply.header('Cache-Control', 'no-cache'), // @fastify/static 11 passes the FastifyReply
 })
 await app.register(fastifyStatic, { root: vendorDir, prefix: '/vendor/', decorateReply: false })
 app.get('/r/:code', (_req, reply) => reply.sendFile('index.html'))
