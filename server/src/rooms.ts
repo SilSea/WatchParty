@@ -3,12 +3,23 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 // No 0/O/1/I to keep codes easy to read aloud. 32 chars -> unbiased with bytes % 32.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
+/** Who got a viewer token, so the host can kick/ban them by identity. Kept in memory for the room's life. */
+export type Member = { name: string; viewerKey: string | null; ip: string }
+
+/** A room ban: future joins from the same browser (viewerKey) or IP are refused. IP never leaves the server. */
+export type Ban = { id: string; name: string; identities: Set<string>; viewerKey: string | null; ip: string; at: number }
+
 export type Room = {
   code: string
   hostKey: string
   title: string
   createdAt: number
+  members: Map<string, Member> // identity -> who joined
+  bans: Map<string, Ban> // ban id -> ban
 }
+
+/** Public view of a ban for the host: no IP, no viewerKey. */
+export const banInfo = (b: Ban) => ({ banId: b.id, name: b.name, at: b.at })
 
 function makeCode(length = 6): string {
   const bytes = randomBytes(length)
@@ -34,6 +45,8 @@ export class RoomStore {
       hostKey: randomBytes(24).toString('base64url'),
       title,
       createdAt: Date.now(),
+      members: new Map(),
+      bans: new Map(),
     }
     this.#rooms.set(code, room)
     return room
@@ -55,6 +68,44 @@ export class RoomStore {
 
   setTitle(room: Room, title: string): void {
     room.title = title
+  }
+
+  recordJoin(room: Room, identity: string, member: Member): void {
+    room.members.set(identity, member)
+  }
+
+  /** Ban matching this join's browser or IP, if any. */
+  findBan(room: Room, viewerKey: string | null, ip: string): Ban | undefined {
+    for (const ban of room.bans.values()) {
+      if (ban.ip === ip || (viewerKey && ban.viewerKey === viewerKey)) return ban
+    }
+    return undefined
+  }
+
+  /** Is this LiveKit identity covered by a ban (the identity itself, or its browser/IP)? */
+  isBannedIdentity(room: Room, identity: string): boolean {
+    for (const ban of room.bans.values()) if (ban.identities.has(identity)) return true
+    const m = room.members.get(identity)
+    return !!m && !!this.findBan(room, m.viewerKey, m.ip)
+  }
+
+  /**
+   * Ban the viewer behind `identity`. Returns the ban and every identity it covers right now
+   * (all tabs of the same browser), so the caller can remove them all from LiveKit.
+   */
+  ban(room: Room, identity: string): { ban: Ban; remove: string[] } | undefined {
+    const m = room.members.get(identity)
+    if (!m) return undefined
+    const remove = [...room.members]
+      .filter(([id, x]) => id === identity || (m.viewerKey && x.viewerKey === m.viewerKey))
+      .map(([id]) => id)
+    const ban: Ban = { id: randomBytes(9).toString('base64url'), name: m.name, identities: new Set(remove), viewerKey: m.viewerKey, ip: m.ip, at: Date.now() }
+    room.bans.set(ban.id, ban)
+    return { ban, remove }
+  }
+
+  unban(room: Room, banId: string): boolean {
+    return room.bans.delete(banId)
   }
 
   delete(code: string): void {

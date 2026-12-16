@@ -5,8 +5,8 @@ import fastifyStatic from '@fastify/static'
 import rateLimit from '@fastify/rate-limit'
 import { config } from './config.ts'
 import { clientIpFrom } from './client-ip.ts'
-import { RoomStore } from './rooms.ts'
-import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, setLiveKitRoomTitle } from './livekit.ts'
+import { RoomStore, banInfo } from './rooms.ts'
+import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, removeViewer, setLiveKitRoomTitle } from './livekit.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const webDir = path.resolve(here, '../../web')
@@ -46,6 +46,9 @@ const limit = (max: number) => ({ rateLimit: { max, timeWindow: '1 minute' } })
 const titleSchema = { type: 'string', maxLength: 200 }
 const hostKeySchema = { type: 'string', maxLength: 100 }
 const nameSchema = { type: 'string', minLength: 1, maxLength: 40, pattern: '\\S' } // not just spaces
+// Random per-browser id from the viewer page (localStorage), so a ban covers reloads and other tabs.
+const viewerKeySchema = { type: 'string', pattern: '^[A-Za-z0-9_-]{16,64}$' }
+const identitySchema = { type: 'string', pattern: '^viewer-[0-9a-f-]{36}$' } // hosts can't be kicked
 const codeParams = {
   type: 'object',
   required: ['code'],
@@ -81,7 +84,7 @@ app.post<{ Body: { name: string; title?: string } }>(
       code: room.code,
       hostKey: room.hostKey,
       title: room.title,
-      token: await makeToken(room.code, 'host', req.body.name),
+      token: (await makeToken(room.code, 'host', req.body.name)).token,
       livekitUrl: config.livekitHostUrl,
       viewerUrl: `${config.publicUrl}/r/${room.code}`,
     }
@@ -95,18 +98,21 @@ app.get<{ Params: { code: string } }>('/api/rooms/:code', { config: limit(config
 })
 
 // Friend joins -> gets a subscribe-only token.
-app.post<{ Params: { code: string }; Body: { name: string } }>(
+app.post<{ Params: { code: string }; Body: { name: string; viewerKey?: string } }>(
   '/api/rooms/:code/join',
   {
     config: limit(config.rateLimit.join),
     schema: {
       params: codeParams,
-      body: { type: 'object', required: ['name'], properties: { name: nameSchema } },
+      body: { type: 'object', required: ['name'], properties: { name: nameSchema, viewerKey: viewerKeySchema } },
     },
   },
   async (req, reply) => {
     const room = rooms.get(req.params.code)
     if (!room) return reply.code(404).send({ error: 'Room not found' })
+    const ip = clientIp(req)
+    const viewerKey = req.body.viewerKey ?? null
+    if (rooms.findBan(room, viewerKey, ip)) return reply.code(403).send({ error: 'Banned from this room', reason: 'banned' })
     let viewers: number
     try {
       viewers = await countViewers(room.code)
@@ -115,14 +121,87 @@ app.post<{ Params: { code: string }; Body: { name: string } }>(
       return reply.code(502).send({ error: 'Cannot reach LiveKit server' })
     }
     if (viewers >= config.maxViewers) return reply.code(409).send({ error: 'Room is full' })
+    const { token, identity } = await makeToken(room.code, 'viewer', req.body.name)
+    rooms.recordJoin(room, identity, { name: req.body.name, viewerKey, ip })
     return {
       code: room.code,
       title: room.title,
-      token: await makeToken(room.code, 'viewer', req.body.name),
+      token,
       livekitUrl: config.livekitUrl,
     }
   },
 )
+
+// ---- Host moderation: kick (can come back) / ban (this room only, until it closes) ----
+type HostBody = { hostKey: string }
+const hostRoute = (extra: Record<string, unknown>, required: string[]) => ({
+  config: limit(config.rateLimit.hostAction),
+  schema: {
+    params: codeParams,
+    body: { type: 'object', required: ['hostKey', ...required], properties: { hostKey: hostKeySchema, ...extra } },
+  },
+})
+/** Room + host check shared by the moderation routes; sends the error reply itself. */
+function hostRoom(req: { params: { code: string }; body: HostBody }, reply: { code: (n: number) => { send: (b: unknown) => unknown } }) {
+  const room = rooms.get(req.params.code)
+  if (!room) return void reply.code(404).send({ error: 'Room not found' })
+  if (!rooms.isHost(room, req.body.hostKey)) return void reply.code(403).send({ error: 'Not the host' })
+  return room
+}
+const liveKitDown = (req: { log: { error: (e: unknown, m: string) => void } }, err: unknown) => {
+  req.log.error(err, 'LiveKit moderation call failed')
+  return Object.assign(new Error('Cannot reach LiveKit server'), { statusCode: 502 })
+}
+
+app.post<{ Params: { code: string }; Body: HostBody & { identity: string } }>(
+  '/api/rooms/:code/kick',
+  hostRoute({ identity: identitySchema }, ['identity']),
+  async (req, reply) => {
+    const room = hostRoom(req, reply)
+    if (!room) return reply
+    try {
+      await removeViewer(room.code, req.body.identity, 'kick')
+    } catch (err) {
+      throw liveKitDown(req, err)
+    }
+    return { ok: true }
+  },
+)
+
+app.post<{ Params: { code: string }; Body: HostBody & { identity: string } }>(
+  '/api/rooms/:code/ban',
+  hostRoute({ identity: identitySchema }, ['identity']),
+  async (req, reply) => {
+    const room = hostRoom(req, reply)
+    if (!room) return reply
+    const result = rooms.ban(room, req.body.identity)
+    if (!result) return reply.code(404).send({ error: 'No such viewer in this room' })
+    try {
+      for (const id of result.remove) await removeViewer(room.code, id, 'ban')
+    } catch (err) {
+      throw liveKitDown(req, err) // ban is recorded anyway: they can't rejoin
+    }
+    return { ok: true, ...banInfo(result.ban), removed: result.remove.length }
+  },
+)
+
+app.post<{ Params: { code: string }; Body: HostBody & { banId: string } }>(
+  '/api/rooms/:code/unban',
+  hostRoute({ banId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,32}$' } }, ['banId']),
+  async (req, reply) => {
+    const room = hostRoom(req, reply)
+    if (!room) return reply
+    if (!rooms.unban(room, req.body.banId)) return reply.code(404).send({ error: 'No such ban' })
+    return { ok: true }
+  },
+)
+
+// POST so the hostKey stays out of URLs and logs.
+app.post<{ Params: { code: string }; Body: HostBody }>('/api/rooms/:code/bans', hostRoute({}, []), async (req, reply) => {
+  const room = hostRoom(req, reply)
+  if (!room) return reply
+  return { bans: [...room.bans.values()].map(banInfo) }
+})
 
 // Host renames the party (manually, or the extension follows the YouTube video title).
 app.post<{ Params: { code: string }; Body: { hostKey: string; title: string } }>(

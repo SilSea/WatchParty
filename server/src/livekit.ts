@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { AccessToken, RoomServiceClient } from 'livekit-server-sdk'
+import { AccessToken, DataPacket_Kind, RoomServiceClient } from 'livekit-server-sdk'
 import { config } from './config.ts'
 
 const svc = new RoomServiceClient(config.livekitApiUrl, config.livekitApiKey, config.livekitApiSecret)
@@ -32,11 +32,32 @@ export async function deleteLiveKitRoom(name: string): Promise<void> {
   }
 }
 
-export async function makeToken(room: string, role: 'host' | 'viewer', displayName: string): Promise<string> {
+/**
+ * Kick: tell the viewer why (topic "moderation"), then remove them. Already gone -> no error.
+ * The viewer page shows the reason; LiveKit closes their connection.
+ */
+export async function removeViewer(room: string, identity: string, action: 'kick' | 'ban'): Promise<void> {
+  const data = new TextEncoder().encode(JSON.stringify({ type: 'moderation', action }))
+  await svc.sendData(room, data, DataPacket_Kind.RELIABLE, { destinationIdentities: [identity], topic: 'moderation' }).catch(() => {})
+  try {
+    await svc.removeParticipant(room, identity)
+  } catch (err) {
+    if (!/not found|does not exist/i.test(String((err as Error)?.message ?? err))) throw err
+  }
+}
+
+/**
+ * Tokens can't be revoked, so viewer tokens are short-lived: they're only needed to connect,
+ * and LiveKit refreshes them for the open session. A banned viewer can't come back with an old one later.
+ */
+const TOKEN_TTL = { host: '8h', viewer: '5m' } as const
+
+export async function makeToken(room: string, role: 'host' | 'viewer', displayName: string): Promise<{ token: string; identity: string }> {
+  const identity = `${role}-${randomUUID()}`
   const at = new AccessToken(config.livekitApiKey, config.livekitApiSecret, {
-    identity: `${role}-${randomUUID()}`,
+    identity,
     name: displayName,
-    ttl: '8h',
+    ttl: TOKEN_TTL[role],
     metadata: JSON.stringify({ role }),
   })
   at.addGrant({
@@ -46,5 +67,5 @@ export async function makeToken(room: string, role: 'host' | 'viewer', displayNa
     canSubscribe: true,
     canPublishData: true, // chat for everyone
   })
-  return at.toJwt()
+  return { token: await at.toJwt(), identity }
 }

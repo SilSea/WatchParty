@@ -76,6 +76,81 @@ check('room metadata updated', (await meta()).title === 'Episode 2')
 r = await req('POST', '/api/rooms/ZZZZZZ/title', { hostKey: room.hostKey, title: 'x' })
 check('title unknown room -> 404', r.status === 404)
 
+// Moderation: kick / ban / unban / bans (own room, so a ban doesn't block the rest of the run)
+{
+  const header = (process.env.CLIENT_IP_HEADER ?? '').trim().toLowerCase() || 'none'
+  const ipHeaders = header === 'none' ? () => ({}) : (ip) => ({ [header]: ip })
+  const post = async (path, body, ip = '203.0.113.10') => {
+    const res = await fetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json', ...ipHeaders(ip) }, body: JSON.stringify(body) })
+    return { status: res.status, json: await res.json().catch(() => null) }
+  }
+  const mod = (await post('/api/rooms', { name: 'Mod', title: 'Moderation' })).json
+  const keyA = 'A'.repeat(24), keyB = 'B'.repeat(24), keyC = 'C'.repeat(24)
+  const join = (viewerKey, ip, name = 'Viewer') => post(`/api/rooms/${mod.code}/join`, viewerKey ? { name, viewerKey } : { name }, ip)
+  const idOf = (res) => claims(res.json.token).sub
+
+  r = await join(keyA, '203.0.113.21', 'Troll')
+  check('join with viewerKey 200', r.status === 200)
+  const troll = idOf(r)
+  check('viewer token lives 5 min', (() => { const c = claims(r.json.token); return c.exp - c.nbf <= 300 })())
+  const trollTab2 = idOf(await join(keyA, '203.0.113.21', 'Troll'))
+  r = await join(null, '203.0.113.30', 'Old page')
+  check('join without viewerKey still works', r.status === 200)
+  r = await post(`/api/rooms/${mod.code}/join`, { name: 'x', viewerKey: 'short' })
+  check('bad viewerKey -> 400', r.status === 400)
+
+  r = await post(`/api/rooms/${mod.code}/kick`, { hostKey: 'wrong', identity: troll })
+  check('kick wrong key -> 403', r.status === 403)
+  r = await post(`/api/rooms/${mod.code}/kick`, { hostKey: mod.hostKey, identity: claims(mod.token).sub })
+  check('kick host identity -> 400', r.status === 400)
+  r = await post(`/api/rooms/${mod.code}/kick`, { hostKey: mod.hostKey, identity: troll })
+  check('kick (not connected) -> 200', r.status === 200, JSON.stringify(r.json))
+  r = await join(keyA, '203.0.113.21', 'Troll')
+  check('kicked viewer can rejoin', r.status === 200)
+
+  r = await post(`/api/rooms/${mod.code}/ban`, { hostKey: mod.hostKey, identity: 'viewer-00000000-0000-0000-0000-000000000000' })
+  check('ban unknown viewer -> 404', r.status === 404)
+  r = await post(`/api/rooms/${mod.code}/ban`, { hostKey: 'wrong', identity: troll })
+  check('ban wrong key -> 403', r.status === 403)
+  r = await post(`/api/rooms/${mod.code}/ban`, { hostKey: mod.hostKey, identity: troll })
+  check('ban 200 with banId + name', r.status === 200 && r.json.banId && r.json.name === 'Troll', JSON.stringify(r.json))
+  const banId = r.json?.banId
+  check('ban covers every join from that browser (2 tabs + rejoin after kick)', r.json?.removed === 3, JSON.stringify(r.json))
+  check('ban response has no ip / viewerKey', !JSON.stringify(r.json).includes('203.0.113') && !JSON.stringify(r.json).includes(keyA))
+
+  r = await join(keyA, '203.0.113.99')
+  check('banned browser (new IP) -> 403', r.status === 403 && r.json?.reason === 'banned', JSON.stringify(r.json))
+  r = await join(keyB, '203.0.113.21')
+  check('banned IP (new browser) -> 403', r.status === 403)
+  if (header !== 'none') {
+    r = await join(keyC, '203.0.113.50')
+    check('other viewer still joins', r.status === 200)
+  }
+  r = await post(`/api/rooms/${mod.code}/bans`, { hostKey: mod.hostKey })
+  check('bans list', r.status === 200 && r.json.bans.length === 1 && r.json.bans[0].banId === banId, JSON.stringify(r.json))
+  check('bans list has no ip', !JSON.stringify(r.json).includes('203.0.113'))
+  r = await post(`/api/rooms/${mod.code}/bans`, { hostKey: 'wrong' })
+  check('bans wrong key -> 403', r.status === 403)
+
+  r = await post(`/api/rooms/${mod.code}/unban`, { hostKey: mod.hostKey, banId: 'nope' })
+  check('unban unknown -> 404', r.status === 404)
+  r = await post(`/api/rooms/${mod.code}/unban`, { hostKey: mod.hostKey, banId })
+  check('unban 200', r.status === 200)
+  r = await join(keyA, '203.0.113.21', 'Troll')
+  check('unbanned viewer joins again', r.status === 200)
+  void trollTab2
+
+  // A ban is per room: another room is unaffected
+  const other = (await post('/api/rooms', { name: 'H2', title: 'Other' })).json
+  const t2 = idOf(await join(keyA, '203.0.113.21', 'Troll'))
+  await post(`/api/rooms/${mod.code}/ban`, { hostKey: mod.hostKey, identity: t2 }) // banned in mod again
+  r = await post(`/api/rooms/${other.code}/join`, { name: 'Troll', viewerKey: keyA }, '203.0.113.21')
+  check('ban is per room', r.status === 200)
+
+  await post(`/api/rooms/${mod.code}/close`, { hostKey: mod.hostKey })
+  await post(`/api/rooms/${other.code}/close`, { hostKey: other.hostKey })
+}
+
 // Rate limits. Keyed by the header in CLIENT_IP_HEADER (same .env as the server).
 {
   const header = (process.env.CLIENT_IP_HEADER ?? '').trim().toLowerCase() || 'none'
