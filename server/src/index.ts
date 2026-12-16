@@ -83,10 +83,13 @@ app.post<{ Body: { name: string; title?: string; visibility?: Visibility } }>(
   },
   async (req, reply) => {
     if (rooms.size >= config.maxRooms) return reply.code(503).send({ error: 'Server busy: too many open rooms' })
+    const ip = clientIp(req)
+    if (rooms.openRoomsFrom(ip) >= config.maxRoomsPerIp)
+      return reply.code(429).send({ error: 'Too many open rooms from your connection: close one first', reason: 'too-many-rooms' })
     const visibility = req.body.visibility ?? 'private'
     const denied = visibility === 'public' ? publicNotAllowed() : null
     if (denied) return reply.code(denied.status).send({ error: denied.error, reason: denied.reason })
-    const room = rooms.create(req.body.title?.trim() || 'Watch Party', req.body.name.trim(), visibility)
+    const room = rooms.create(req.body.title?.trim() || 'Watch Party', req.body.name.trim(), visibility, ip)
     try {
       await createLiveKitRoom(room.code, room.title)
     } catch (err) {
@@ -333,6 +336,14 @@ app.post<{ Body: string }>('/api/livekit/webhook', { config: { rateLimit: false 
   }
   const identity = event.participant?.identity
   const room = event.room?.name ? rooms.get(event.room.name) : undefined
+  // LiveKit closed the room (nobody in it for empty_timeout, or deleted): free its slot right away
+  // instead of holding it until the TTL. Older events for an earlier room with the same code are ignored.
+  if (event.event === 'room_finished' && room && Number(event.room?.creationTime ?? 0) * 1000 >= room.createdAt - 60_000) {
+    req.log.info({ room: room.code }, 'LiveKit room finished: removing')
+    rooms.delete(room.code)
+    lobbyCache = null
+    return { ok: true }
+  }
   if (event.event === 'participant_joined' && room && identity?.startsWith('viewer-') && rooms.isBannedIdentity(room, identity)) {
     req.log.info({ room: room.code }, 'banned viewer rejoined: removing')
     await removeViewer(room.code, identity, 'ban').catch((err) => req.log.error(err, 'remove banned viewer failed'))

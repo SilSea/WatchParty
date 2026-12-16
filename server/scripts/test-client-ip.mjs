@@ -1,5 +1,5 @@
 // Unit tests for src/client-ip.ts (node scripts/test-client-ip.mjs)
-import { clientIpFrom, parseClientIpHeader } from '../src/client-ip.ts'
+import { clientIpFrom, isPublicIp, parseClientIpHeader } from '../src/client-ip.ts'
 
 let passed = 0
 let failed = 0
@@ -39,6 +39,12 @@ eq('missing header -> socket', clientIpFrom({}, SOCK, 'cf-connecting-ip'), SOCK)
 eq('garbage -> socket', clientIpFrom({ 'cf-connecting-ip': 'not-an-ip' }, SOCK, 'cf-connecting-ip'), SOCK)
 eq('xff trailing garbage -> socket', clientIpFrom({ 'x-forwarded-for': '1.2.3.4, evil' }, SOCK, 'x-forwarded-for'), SOCK)
 eq('other header not used in cf mode', clientIpFrom({ 'x-forwarded-for': '1.2.3.4' }, SOCK, 'cf-connecting-ip'), SOCK)
+
+for (const ip of ['203.0.113.5', '8.8.8.8', '172.32.0.1', '2001:db8::1', '::ffff:1.2.3.4', '100.128.0.1'])
+  eq(`public ${ip}`, isPublicIp(ip), true)
+for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.1', '169.254.1.1', '100.64.0.1',
+  '::1', '::', 'fd00::1', 'fe80::1', '::ffff:192.168.1.1', '::ffff:127.0.0.1', 'garbage', ''])
+  eq(`not public ${ip}`, isPublicIp(ip), false)
 
 console.log(`${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

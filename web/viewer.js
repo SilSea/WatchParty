@@ -232,7 +232,25 @@ function setAvatar(el, name) {
 }
 
 // =================== Chat ===================
+// Anyone in the room can send data: a sender gets a small burst, then about one message a second;
+// the rest is dropped. The same limit applies to what we send.
+const MAX_PACKET = 4096
+const CHAT_BURST = 5
+const CHAT_PER_SEC = 1
+const chatBuckets = new Map() // identity -> { tokens, at }
+function allowChat(identity) {
+  const now = Date.now()
+  const b = chatBuckets.get(identity) ?? { tokens: CHAT_BURST, at: now }
+  b.tokens = Math.min(CHAT_BURST, b.tokens + ((now - b.at) / 1000) * CHAT_PER_SEC)
+  b.at = now
+  chatBuckets.set(identity, b)
+  if (b.tokens < 1) return false
+  b.tokens -= 1
+  return true
+}
+
 function onData(payload, participant, _kind, topic) {
+  if (payload.byteLength > MAX_PACKET) return
   let msg
   try { msg = JSON.parse(decoder.decode(payload)) } catch { return }
   // Only the server (no participant) may say we're being kicked/banned; viewers can send data too.
@@ -240,7 +258,7 @@ function onData(payload, participant, _kind, topic) {
     if (msg.action === 'kick' || msg.action === 'ban') moderation = msg.action
     return
   }
-  if (msg?.t === 'chat' && typeof msg.text === 'string') {
+  if (msg?.t === 'chat' && typeof msg.text === 'string' && participant && allowChat(participant.identity)) {
     addMessage(participant?.name || '?', msg.text.slice(0, 500), { host: isHost(participant) })
   }
 }
@@ -249,6 +267,7 @@ $('chat-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   const text = $('chat-input').value.trim().slice(0, 500)
   if (!text || !room) return
+  if (!allowChat(room.localParticipant.identity)) return system('sysSlowDown') // others would drop it anyway
   $('chat-input').value = ''
   try {
     await room.localParticipant.publishData(encoder.encode(JSON.stringify({ t: 'chat', text })), { reliable: true })

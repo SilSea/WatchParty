@@ -21,6 +21,7 @@ export const config = {
   maxViewers: Number(process.env.MAX_VIEWERS ?? 10),
   // Abuse limits. Rates are per client IP per minute (real IP from Cloudflare's CF-Connecting-IP).
   maxRooms: Number(process.env.MAX_ROOMS ?? 20), // open rooms at once (each can cost a lot of bandwidth)
+  maxRoomsPerIp: Number(process.env.MAX_ROOMS_PER_IP ?? 3), // open rooms one public IP may hold
   // Lobby: the public room list at / (GET /api/rooms). off = no list; every room is link-only.
   lobby: !/^(off|false|0|no)$/i.test(process.env.LOBBY ?? 'on'),
   maxPublicRooms: Number(process.env.MAX_PUBLIC_ROOMS ?? 20),

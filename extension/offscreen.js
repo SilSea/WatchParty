@@ -123,11 +123,40 @@ async function sendChat(text) {
   await room.localParticipant.publishData(payload, { reliable: true })
 }
 
+// Any viewer can send data, so a flood must not reach storage/UI: each sender gets a small burst,
+// then about one message a second. The host is told once per FLOOD_NOTICE_MS so they can kick/ban.
+const MAX_PACKET = 4096
+const CHAT_BURST = 5
+const CHAT_PER_SEC = 1
+const FLOOD_NOTICE_MS = 30000
+const chatBuckets = new Map() // identity -> { tokens, at, noticeAt }
+
+function allowChat(identity) {
+  const now = Date.now()
+  const b = chatBuckets.get(identity) ?? { tokens: CHAT_BURST, at: now, noticeAt: 0 }
+  b.tokens = Math.min(CHAT_BURST, b.tokens + ((now - b.at) / 1000) * CHAT_PER_SEC)
+  b.at = now
+  chatBuckets.set(identity, b)
+  if (b.tokens >= 1) {
+    b.tokens -= 1
+    return { ok: true }
+  }
+  const notice = now - b.noticeAt > FLOOD_NOTICE_MS
+  if (notice) b.noticeAt = now
+  return { ok: false, notice }
+}
+
 function onData(payload, participant) {
+  if (!participant || payload.byteLength > MAX_PACKET) return
+  const verdict = allowChat(participant.identity)
+  if (!verdict.ok) {
+    if (verdict.notice) notify('chat-flood', { name: participant.name || participant.identity })
+    return
+  }
   let msg
   try { msg = JSON.parse(decoder.decode(payload)) } catch { return }
   if (msg?.t !== 'chat' || typeof msg.text !== 'string') return
-  notify('chat-in', { from: participant?.name || participant?.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
+  notify('chat-in', { from: participant.name || participant.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
 }
 
 async function start({ streamId, token, livekitUrl, monitor: initialMonitor, quality, codec }) {
@@ -315,6 +344,7 @@ async function collectStats() {
 
 function stop() {
   setThumbs(false)
+  chatBuckets.clear()
   clearInterval(statsTimer)
   statsTimer = null
   videoPub = null

@@ -93,6 +93,7 @@ async function api(server, path, body) {
   }
   const data = await res.json().catch(() => ({}))
   if (res.status === 502) throw i18nError('errLivekit')
+  if (data.reason === 'too-many-rooms') throw i18nError('errTooManyRooms')
   if (res.status === 429) throw i18nError('errRateLimited')
   if (data.reason === 'lobby-off') throw i18nError('errLobbyOff')
   if (data.reason === 'public-full') throw i18nError('errPublicFull')
@@ -309,6 +310,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     connection: () => setState({ connection: msg.state }),
     stats: () => setState({ stats: msg.stats }),
     'chat-in': () => appendChat({ from: msg.from, text: msg.text, ts: msg.ts }),
+    'chat-flood': () => appendChat(systemMsg('sysChatFlood', { name: String(msg.name ?? '?').slice(0, 40) })),
     'chat-send': () => sendChat(msg.text),
     switch: () => switchTab(msg.tabId),
     'set-title': () => setTitle(msg.title, 'manual'),

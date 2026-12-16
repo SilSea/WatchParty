@@ -1,6 +1,7 @@
 // API smoke test. Needs LiveKit (docker compose up -d) and the server (npm start) running.
 // Run: npm test
-import { RoomServiceClient } from 'livekit-server-sdk'
+import { createHash } from 'node:crypto'
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk'
 
 const BASE = process.env.API_BASE ?? 'http://localhost:3000'
 const svc = new RoomServiceClient('http://localhost:7880', process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET)
@@ -144,6 +145,8 @@ check('title unknown room -> 404', r.status === 404)
   const troll = idOf(r)
   check('viewer token lives 5 min', (() => { const c = claims(r.json.token); return c.exp - c.nbf <= 300 })())
   const trollTab2 = idOf(await join(keyA, '203.0.113.21', 'Troll'))
+  const keyD = 'D'.repeat(24)
+  const sibling = idOf(await join(keyD, '203.0.113.21', 'Sibling')) // same connection, already watching
   r = await join(null, '203.0.113.30', 'Old page')
   check('join without viewerKey still works', r.status === 200)
   r = await post(`/api/rooms/${mod.code}/join`, { name: 'x', viewerKey: 'short' })
@@ -172,6 +175,9 @@ check('title unknown room -> 404', r.status === 404)
   check('banned browser (new IP) -> 403', r.status === 403 && r.json?.reason === 'banned', JSON.stringify(r.json))
   r = await join(keyB, '203.0.113.21')
   check('banned IP (new browser) -> 403', r.status === 403)
+  r = await join(keyD, '203.0.113.21', 'Sibling')
+  check('same IP, browser already in the room before the ban -> 200', r.status === 200, JSON.stringify(r.json))
+  void sibling
   if (header !== 'none') {
     r = await join(keyC, '203.0.113.50')
     check('other viewer still joins', r.status === 200)
@@ -190,6 +196,17 @@ check('title unknown room -> 404', r.status === 404)
   check('unbanned viewer joins again', r.status === 200)
   void trollTab2
 
+  // LAN / proxy address: ban the browser only, never the address
+  if (header !== 'none') {
+    const lanTroll = idOf(await join('E'.repeat(24), '10.0.0.5', 'LAN troll'))
+    r = await post(`/api/rooms/${mod.code}/ban`, { hostKey: mod.hostKey, identity: lanTroll })
+    check('ban on LAN address 200', r.status === 200)
+    r = await join('F'.repeat(24), '10.0.0.5', 'New LAN viewer')
+    check('LAN address not banned (new browser joins)', r.status === 200, JSON.stringify(r.json))
+    r = await join('E'.repeat(24), '10.0.0.9')
+    check('LAN-banned browser still refused', r.status === 403)
+  }
+
   // A ban is per room: another room is unaffected
   const other = (await post('/api/rooms', { name: 'H2', title: 'Other' })).json
   const t2 = idOf(await join(keyA, '203.0.113.21', 'Troll'))
@@ -198,6 +215,42 @@ check('title unknown room -> 404', r.status === 404)
   check('ban is per room', r.status === 200)
 
   await post(`/api/rooms/${mod.code}/close`, { hostKey: mod.hostKey })
+
+  // Open rooms per public IP
+  if (header !== 'none') {
+    const capIp = '198.51.100.77'
+    const made = []
+    let refused = null
+    for (let i = 0; i < 12 && !refused; i++) {
+      const res = await post('/api/rooms', { name: 'Cap', title: `cap ${i}` }, capIp)
+      if (res.status === 200) made.push(res.json)
+      else refused = res
+    }
+    check('per-IP room cap -> 429 too-many-rooms', refused?.status === 429 && refused.json?.reason === 'too-many-rooms', JSON.stringify(refused?.json))
+    r = await post('/api/rooms', { name: 'Other', title: 'other ip' }, '198.51.100.78')
+    check('other IP still creates', r.status === 200)
+    if (r.json?.code) made.push(r.json)
+    await post(`/api/rooms/${made[0].code}/close`, { hostKey: made[0].hostKey }, capIp)
+    r = await post('/api/rooms', { name: 'Cap', title: 'after close' }, capIp)
+    check('closing a room frees a slot', r.status === 200)
+    if (r.json?.code) made.push(r.json)
+    for (const m of made.slice(1)) await post(`/api/rooms/${m.code}/close`, { hostKey: m.hostKey }, capIp)
+  }
+
+  // room_finished webhook frees the room (signed like LiveKit does)
+  {
+    const gone = (await post('/api/rooms', { name: 'Gone', title: 'finished' })).json
+    const body = JSON.stringify({ event: 'room_finished', room: { name: gone.code, creationTime: String(Math.floor(Date.now() / 1000)) }, id: 'EV_test', createdAt: String(Math.floor(Date.now() / 1000)) })
+    const at = new AccessToken(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET)
+    at.sha256 = createHash('sha256').update(body).digest('base64')
+    const hook = (auth) => fetch(`${BASE}/api/livekit/webhook`, { method: 'POST', headers: { 'content-type': 'application/webhook+json', authorization: auth }, body })
+    let res = await hook('Bearer nope')
+    check('webhook bad signature -> 401', res.status === 401)
+    res = await hook(await at.toJwt())
+    check('webhook signed -> 200', res.status === 200, await res.text())
+    r = await req('GET', `/api/rooms/${gone.code}`)
+    check('room_finished removes the room', r.status === 404)
+  }
   await post(`/api/rooms/${other.code}/close`, { hostKey: other.hostKey })
 }
 

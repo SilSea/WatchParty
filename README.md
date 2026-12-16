@@ -172,13 +172,18 @@ new IP. A DNS failure keeps the current IP. Rooms that are live at that moment d
   Only name a header that your proxy always sets **and** make sure clients can't reach the server without going
   through that proxy; otherwise anyone can send a fake header and get a fresh limit with every request.
   An unknown value stops the server at start-up.
-- `MAX_ROOMS` caps open rooms (`503` beyond it); `MAX_VIEWERS` caps viewers per room.
+- `MAX_ROOMS` caps open rooms (`503` beyond it) and `MAX_ROOMS_PER_IP` the rooms one public IP may hold (default 3,
+  `429`); `MAX_VIEWERS` caps viewers per room. A room is freed as soon as LiveKit closes it (nobody in it for
+  10 minutes), not only when the host ends it.
 - Rooms are private (link only) unless the host makes them public. `LOBBY=off` turns public rooms and the room
   list off; `MAX_PUBLIC_ROOMS` caps how many can be public at once. The list (`GET /api/rooms`) shows only public
   rooms whose host is streaming, is cached for 5 seconds, and never includes host keys or tokens.
 - Caddy blocks the LiveKit API (`/twirp`) on the public hostname; behind Cloudflare also add the WAF rule (setup B).
 - The host can kick a viewer (they may come back) or ban them from the room until it closes. A ban matches the
-  viewer's browser (a random id the viewer page keeps) or their IP, so it also uses `CLIENT_IP_HEADER`.
+  viewer's browser (a random id the viewer page keeps) or their IP, so it also uses `CLIENT_IP_HEADER`. The IP part
+  only stops browsers new to the room (someone on the same connection who was already watching stays), and LAN /
+  loopback addresses are never banned, so a proxy address can't lock everyone out.
+- Chat is rate-limited in every client (host and viewers drop a sender's messages beyond a short burst).
   Viewer tokens live 5 minutes, and LiveKit reports every join to the token server (`WEBHOOK_URL`, internal
   network only; Caddy refuses `/api/livekit/*` from outside), which removes a banned viewer at once.
 
