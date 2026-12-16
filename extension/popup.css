@@ -49,3 +49,16 @@ button.stop { width: 100%; margin-top: 12px; }
 #advanced label { display: block; margin-top: 6px; }
 .live-dot { font-weight: 600; margin: 0; }
 #copy { white-space: nowrap; }
+
+/* Public / private */
+.vis-choice { border: 0; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.vis-choice legend { color: #8a93a6; padding: 0; margin-bottom: 4px; }
+.vis-choice label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; margin: 0;
+  border: 1px solid #262b36; border-radius: 8px; padding: 7px 10px; cursor: pointer; color: #e8eaf0; }
+.vis-choice label:has(input:checked) { border-color: #6c8cff; background: #161b2b; }
+.vis-choice input { grid-row: span 2; accent-color: #6c8cff; margin: 0; }
+.vis-title { font-weight: 600; }
+.vis-hint { grid-column: 2; color: #8a93a6; font-size: 11px; }
+.vis-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; }
+.vis-row.public .vis-state { color: #f5a623; }
+.vis-warn { flex-basis: 100%; color: #f5a623; font-size: 11px; }

@@ -26,6 +26,7 @@ const IDLE = {
   tabTitle: null, // captured tab's title, shown to the host only
   title: null, // party title viewers see
   titleMode: 'auto', // auto: follow the YouTube video title | manual: host typed one
+  visibility: 'private', // private: link only | public: listed in the server's lobby
   name: null,
   members: [],
   bans: [], // [{ banId, name, at }] this room's bans (host view: no IP)
@@ -93,6 +94,9 @@ async function api(server, path, body) {
   const data = await res.json().catch(() => ({}))
   if (res.status === 502) throw i18nError('errLivekit')
   if (res.status === 429) throw i18nError('errRateLimited')
+  if (data.reason === 'lobby-off') throw i18nError('errLobbyOff')
+  if (data.reason === 'public-full') throw i18nError('errPublicFull')
+  if (res.status === 404 && /Room not found/.test(data.error ?? '')) throw i18nError('errRoomGone')
   if (res.status === 503) throw i18nError('errServerFull')
   if (!res.ok) throw data.error || data.message ? new Error(data.error ?? data.message) : i18nError('errServer', { status: res.status })
   return data
@@ -106,7 +110,7 @@ function friendlyCaptureError(message) {
   return new Error(message)
 }
 
-async function startParty({ tabId, server, name, title }) {
+async function startParty({ tabId, server, name, title, visibility = 'private' }) {
   const current = await getState()
   if (current.status === 'live' || current.status === 'starting') throw i18nError('errAlreadyLive')
 
@@ -127,8 +131,8 @@ async function startParty({ tabId, server, name, title }) {
     } catch (err) {
       throw friendlyCaptureError(err.message ?? String(err))
     }
-    const room = await api(server, '/api/rooms', { name, title })
-    await setState({ code: room.code, hostKey: room.hostKey, viewerUrl: room.viewerUrl })
+    const room = await api(server, '/api/rooms', { name, title, visibility })
+    await setState({ code: room.code, hostKey: room.hostKey, viewerUrl: room.viewerUrl, visibility: room.visibility ?? 'private' })
 
     await ensureOffscreen()
     const { monitor, quality = 'auto', codec = 'auto' } = await chrome.storage.local.get(['monitor', 'quality', 'codec'])
@@ -225,6 +229,13 @@ async function sendChat(text) {
   return { ok: true }
 }
 
+async function setVisibility(visibility) {
+  const state = await getState()
+  if (state.status !== 'live') throw i18nError('errNotStarted')
+  const res = await api(state.server, `/api/rooms/${state.code}/visibility`, { hostKey: state.hostKey, visibility })
+  return setState({ visibility: res.visibility })
+}
+
 // ---- Moderation (host only; the server checks hostKey) ----
 async function moderate(action, body) {
   const state = await getState()
@@ -286,6 +297,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     switch: () => switchTab(msg.tabId),
     'set-title': () => setTitle(msg.title, 'manual'),
     'title-auto': () => setAutoTitle(),
+    visibility: () => setVisibility(msg.visibility === 'public' ? 'public' : 'private'),
     kick: () => kickViewer(msg.identity),
     ban: () => banViewer(msg.identity),
     unban: () => unbanViewer(msg.banId),

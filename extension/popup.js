@@ -58,7 +58,8 @@ $('start').addEventListener('click', async () => {
   if (!tab?.id) return
   const title = $('title').value.trim() // empty = auto (YouTube video title, else tab title)
 
-  const res = await chrome.runtime.sendMessage({ target: 'background', type: 'start', tabId: tab.id, server, name, title })
+  const visibility = document.querySelector('input[name="visibility"]:checked')?.value === 'public' ? 'public' : 'private'
+  const res = await chrome.runtime.sendMessage({ target: 'background', type: 'start', tabId: tab.id, server, name, title, visibility })
   if (res?.error) render({ status: 'idle', error: res.error, errorI18n: res.errorI18n })
 })
 

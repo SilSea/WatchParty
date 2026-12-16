@@ -71,3 +71,8 @@ button.danger-outline { background: transparent; border: 1px solid #e5484d; colo
 .bans summary { cursor: pointer; color: #8a93a6; font-size: 12px; }
 .bans ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
 .bans li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #c5cad6; }
+
+/* Public / private */
+.vis-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; }
+.vis-row.public .vis-state { color: #f5a623; }
+.vis-warn { flex-basis: 100%; color: #f5a623; font-size: 11px; }

@@ -7,6 +7,11 @@
 <body>
   <header>
     <div class="top"><div id="status" class="status idle"></div><div id="lang"></div></div>
+    <div id="vis-row" class="vis-row" hidden>
+      <span id="vis-state" class="vis-state"></span>
+      <button id="vis-toggle" type="button" class="link-btn"></button>
+      <span id="vis-warn" class="vis-warn" hidden></span>
+    </div>
     <div id="members-block" class="members-block" hidden>
       <div id="members-title" class="block-title"></div>
       <div id="members" class="members"></div>
@@ -70,6 +75,7 @@
   <script src="quality-ui.js"></script>
   <script src="monitor.js"></script>
   <script src="title-ui.js"></script>
+  <script src="visibility-ui.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>
