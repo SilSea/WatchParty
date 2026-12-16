@@ -7,7 +7,28 @@
 <body>
   <header>
     <div class="top"><div id="status" class="status idle"></div><div id="lang"></div></div>
-    <div id="members" class="members"></div>
+    <div id="members-block" class="members-block" hidden>
+      <div id="members-title" class="block-title"></div>
+      <div id="members" class="members"></div>
+      <div id="member-menu" class="member-menu" hidden>
+        <div class="member-menu-name" id="member-menu-name"></div>
+        <div id="member-menu-actions" class="row">
+          <button id="kick-btn" type="button" class="secondary" data-i18n="kick"></button>
+          <button id="ban-btn" type="button" class="danger-outline" data-i18n="ban"></button>
+        </div>
+        <div id="ban-confirm" hidden>
+          <p id="ban-confirm-text" class="warn-text"></p>
+          <div class="row">
+            <button id="ban-yes" type="button" class="danger" data-i18n="banYes"></button>
+            <button id="ban-no" type="button" class="secondary" data-i18n="cancel"></button>
+          </div>
+        </div>
+      </div>
+      <details id="bans" class="bans" hidden>
+        <summary id="bans-title"></summary>
+        <ul id="bans-list"></ul>
+      </details>
+    </div>
     <div id="stream-tab" class="stream-tab"></div>
     <form id="party-title-form" class="party-title" hidden>
       <label for="party-title" data-i18n="partyTitle"></label>

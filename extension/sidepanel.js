@@ -20,12 +20,89 @@ function renderParty(party) {
     el.textContent = status === 'starting' ? t('starting') : t('statusIdle')
   }
   renderStats(live ? party.stats : null)
-  $('members').replaceChildren(
-    ...(live ? party.members ?? [] : []).map((m) => Object.assign(document.createElement('span'), { textContent: m.name })),
-  )
+  renderMembers(live ? party : null)
   $('chat-input').disabled = !live
   $('chat-form').querySelector('button').disabled = !live
 }
+
+// ---- Members: click a name -> Kick / Ban (ban asks to confirm). Banned list with Unban. ----
+let menuFor = null // identity whose menu is open
+
+function renderMembers(party) {
+  $('members-block').hidden = !party
+  if (!party) return closeMenu()
+  const members = party.members ?? []
+  $('members-title').textContent = t('membersTitle', { n: members.length })
+  $('members').replaceChildren(
+    ...members.map((m) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'member' + (m.identity === menuFor ? ' open' : '')
+      b.textContent = m.name
+      b.setAttribute('aria-label', t('memberMenu', { name: m.name }))
+      b.setAttribute('aria-expanded', String(m.identity === menuFor))
+      b.addEventListener('click', () => (menuFor === m.identity ? closeMenu() : openMenu(m)))
+      return b
+    }),
+  )
+  if (menuFor && !members.some((m) => m.identity === menuFor)) closeMenu() // they left
+  const bans = party.bans ?? []
+  $('bans').hidden = bans.length === 0
+  $('bans-title').textContent = t('bansTitle', { n: bans.length })
+  $('bans-list').replaceChildren(
+    ...bans.map((ban) => {
+      const li = document.createElement('li')
+      const when = new Date(ban.at).toLocaleTimeString(WatchPartyI18n.lang === 'th' ? 'th-TH' : 'en-US', { hour: '2-digit', minute: '2-digit' })
+      const who = Object.assign(document.createElement('span'), { textContent: `${ban.name} · ${when}` })
+      const undo = Object.assign(document.createElement('button'), { type: 'button', className: 'link-btn', textContent: t('unban') })
+      undo.addEventListener('click', () => act({ type: 'unban', banId: ban.banId }, undo))
+      li.append(who, undo)
+      return li
+    }),
+  )
+}
+
+function openMenu(m) {
+  menuFor = m.identity
+  $('member-menu-name').textContent = m.name
+  $('member-menu').hidden = false
+  $('member-menu-actions').hidden = false
+  $('ban-confirm').hidden = true
+  $('ban-confirm-text').textContent = t('banConfirm', { name: m.name })
+  renderMembers(lastParty)
+}
+function closeMenu() {
+  menuFor = null
+  $('member-menu').hidden = true
+  for (const b of $('members').querySelectorAll('.member.open')) b.classList.remove('open')
+}
+
+/** Send a moderation message to the background; show its error the same way as chat errors. */
+async function act(msg, button) {
+  if (button) button.disabled = true
+  const res = await chrome.runtime.sendMessage({ target: 'background', ...msg })
+  if (button) button.disabled = false
+  if (res?.error) alert(res.errorI18n ? text(res.errorI18n) : res.error)
+  return !res?.error
+}
+
+$('kick-btn').addEventListener('click', async () => {
+  const identity = menuFor
+  if (identity && (await act({ type: 'kick', identity }, $('kick-btn')))) closeMenu()
+})
+$('ban-btn').addEventListener('click', () => {
+  $('member-menu-actions').hidden = true
+  $('ban-confirm').hidden = false
+})
+$('ban-no').addEventListener('click', () => {
+  $('member-menu-actions').hidden = false
+  $('ban-confirm').hidden = true
+})
+$('ban-yes').addEventListener('click', async () => {
+  const identity = menuFor
+  if (identity && (await act({ type: 'ban', identity }, $('ban-yes')))) closeMenu()
+})
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu() })
 
 // Big status word (smooth / what to do), a small numbers line, and the rest under "Details".
 // The elements are static so the Details toggle stays open across the per-second updates.
@@ -107,7 +184,12 @@ $('chat-form').addEventListener('submit', async (e) => {
 ;(async () => {
   await WatchPartyI18n.init()
   WatchPartyI18n.mountToggle($('lang'))
-  WatchPartyI18n.onChange(() => { renderParty(lastParty); renderChat(lastChat) })
+  WatchPartyI18n.onChange(() => {
+    renderParty(lastParty)
+    renderChat(lastChat)
+    const m = lastParty?.members?.find((x) => x.identity === menuFor)
+    if (m) $('ban-confirm-text').textContent = t('banConfirm', { name: m.name })
+  })
   const { party, chat } = await chrome.storage.session.get(['party', 'chat'])
   renderParty(party)
   renderChat(chat)

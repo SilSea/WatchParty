@@ -45,6 +45,10 @@
       sysYouJoined: 'เข้าห้อง {code} แล้ว',
       sysSendFailed: 'ส่งข้อความไม่สำเร็จ',
       hostTag: '(host)',
+      kicked: 'Host เชิญคุณออกจากห้อง',
+      banned: 'คุณถูกแบนจากห้องนี้',
+      rejoin: 'เข้าห้องอีกครั้ง',
+      errBanned: 'คุณถูกแบนจากห้องนี้',
       langLabel: 'ภาษา',
     },
     en: {
@@ -89,6 +93,10 @@
       sysYouJoined: 'Joined room {code}',
       sysSendFailed: 'Message not sent',
       hostTag: '(host)',
+      kicked: 'The host removed you from the room',
+      banned: 'You are banned from this room',
+      rejoin: 'Join again',
+      errBanned: 'You are banned from this room',
       langLabel: 'Language',
     },
   }

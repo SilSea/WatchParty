@@ -8,7 +8,19 @@ const video = $('video')
 const player = $('player')
 
 const { t } = WatchPartyI18n
-const JOIN_ERRORS = { 404: 'errNotFound', 409: 'errFull', 429: 'errRateLimited', 502: 'errLivekit' }
+const JOIN_ERRORS = { 403: 'errBanned', 404: 'errNotFound', 409: 'errFull', 429: 'errRateLimited', 502: 'errLivekit' }
+
+// Random id for this browser, so a host's ban also covers reloads and other tabs (sent on join).
+function viewerKey() {
+  let key = localStorage.getItem('wp-viewer-key')
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(key ?? '')) {
+    const bytes = crypto.getRandomValues(new Uint8Array(18))
+    key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    localStorage.setItem('wp-viewer-key', key)
+  }
+  return key
+}
+let moderation = null // 'kick' | 'ban', told by the server just before it removes us
 /** Error whose text can be re-translated: err.i18n = { key, vars }. */
 const i18nError = (key, vars) => Object.assign(new Error(t(key, vars)), { i18n: { key, vars } })
 const joinError = (status) => (JOIN_ERRORS[status] ? i18nError(JOIN_ERRORS[status]) : i18nError('errJoin', { status }))
@@ -74,7 +86,7 @@ async function join(name) {
   const res = await fetch(`/api/rooms/${code}/join`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, viewerKey: viewerKey() }),
   })
   if (!res.ok) throw joinError(res.status)
   const info = await res.json()
@@ -109,8 +121,13 @@ async function join(name) {
     .on(RoomEvent.Reconnecting, () => system('sysReconnecting'))
     .on(RoomEvent.Reconnected, () => system('sysReconnected'))
     .on(RoomEvent.Disconnected, (reason) => {
-      const key = reason === DisconnectReason.ROOM_DELETED ? 'hostClosed' : 'disconnected'
-      showWaiting(key, { spinner: false })
+      // Removed by the host: the server says kick or ban first; without that note, treat it as a kick
+      // (joining again then shows "banned" if it was a ban).
+      const removed = reason === DisconnectReason.PARTICIPANT_REMOVED
+      const key = reason === DisconnectReason.ROOM_DELETED ? 'hostClosed'
+        : removed ? (moderation === 'ban' ? 'banned' : 'kicked')
+        : 'disconnected'
+      showWaiting(key, { spinner: false, action: key === 'kicked' })
       system(key)
       $('chat-input').disabled = true
       $('chat-form').querySelector('button').disabled = true
@@ -174,9 +191,10 @@ let waitingKey = 'waitingHost'
 function renderWaiting() {
   $('waiting-text').textContent = t(waitingKey)
 }
-function showWaiting(key, { spinner = true } = {}) {
+function showWaiting(key, { spinner = true, action = false } = {}) {
   waitingKey = key
   renderWaiting()
+  $('waiting-action').hidden = !action
   $('waiting').querySelector('.spinner').hidden = !spinner
   $('waiting').hidden = false
   showControls()
@@ -214,9 +232,14 @@ function setAvatar(el, name) {
 }
 
 // =================== Chat ===================
-function onData(payload, participant) {
+function onData(payload, participant, _kind, topic) {
   let msg
   try { msg = JSON.parse(decoder.decode(payload)) } catch { return }
+  // Only the server (no participant) may say we're being kicked/banned; viewers can send data too.
+  if (topic === 'moderation' && !participant && msg?.type === 'moderation') {
+    if (msg.action === 'kick' || msg.action === 'ban') moderation = msg.action
+    return
+  }
   if (msg?.t === 'chat' && typeof msg.text === 'string') {
     addMessage(participant?.name || '?', msg.text.slice(0, 500), { host: isHost(participant) })
   }
@@ -374,6 +397,9 @@ document.addEventListener('keydown', (e) => {
   act()
   showControls()
 })
+
+// After a kick: back to the join card (same name), a fresh join.
+$('waiting-action').addEventListener('click', () => location.reload())
 
 let copyTimer = null
 $('copy-link').addEventListener('click', async () => {

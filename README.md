@@ -17,6 +17,8 @@ Host (extension) --WebRTC--> LiveKit SFU --WebRTC--> Friends (web page)
   Other sites' tab titles are never sent automatically.
 - **Host monitor volume**: mute/turn down your own speakers; friends still hear full volume.
 - **Viewer page**: YouTube-like player, theater mode, fullscreen, picture-in-picture, chat.
+- **Kick and ban**: in the side panel, click a viewer's name to kick them (they may come back) or ban them from
+  the room until it closes; unban from the Banned list.
 - **Thai and English**: extension and viewer page follow the browser language; switch with the TH | EN
   button (remembered per browser).
 

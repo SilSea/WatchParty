@@ -28,6 +28,7 @@ const IDLE = {
   titleMode: 'auto', // auto: follow the YouTube video title | manual: host typed one
   name: null,
   members: [],
+  bans: [], // [{ banId, name, at }] this room's bans (host view: no IP)
   viewers: 0,
   stats: null,
   error: null, // text in the language at the time
@@ -224,6 +225,45 @@ async function sendChat(text) {
   return { ok: true }
 }
 
+// ---- Moderation (host only; the server checks hostKey) ----
+async function moderate(action, body) {
+  const state = await getState()
+  if (state.status !== 'live') throw i18nError('errNotStarted')
+  try {
+    return await api(state.server, `/api/rooms/${state.code}/${action}`, { hostKey: state.hostKey, ...body })
+  } catch (err) {
+    if (/No such viewer/.test(err.message)) throw i18nError('errViewerGone')
+    throw err
+  }
+}
+const memberName = (state, identity) => state.members.find((m) => m.identity === identity)?.name ?? '?'
+
+async function kickViewer(identity) {
+  const name = memberName(await getState(), identity)
+  await moderate('kick', { identity })
+  await appendChat(systemMsg('sysKicked', { name }))
+  return { ok: true }
+}
+
+async function banViewer(identity) {
+  const res = await moderate('ban', { identity })
+  const { bans = [] } = await getState()
+  await setState({ bans: [...bans, { banId: res.banId, name: res.name, at: res.at }] })
+  await appendChat(systemMsg('sysBanned', { name: res.name }))
+  return { ok: true }
+}
+
+async function unbanViewer(banId) {
+  const { bans = [] } = await getState()
+  const ban = bans.find((b) => b.banId === banId)
+  await moderate('unban', { banId }).catch((err) => {
+    if (!/No such ban/.test(err.message)) throw err // already gone on the server: just drop it here
+  })
+  await setState({ bans: bans.filter((b) => b.banId !== banId) })
+  if (ban) await appendChat(systemMsg('sysUnbanned', { name: ban.name }))
+  return { ok: true }
+}
+
 async function updateMembers(members) {
   const prev = (await getState()).members ?? []
   const prevIds = new Set(prev.map((m) => m.identity))
@@ -246,6 +286,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     switch: () => switchTab(msg.tabId),
     'set-title': () => setTitle(msg.title, 'manual'),
     'title-auto': () => setAutoTitle(),
+    kick: () => kickViewer(msg.identity),
+    ban: () => banViewer(msg.identity),
+    unban: () => unbanViewer(msg.banId),
     ended: async () => {
       if ((await getState()).status === 'idle') return
       await stopParty()
