@@ -11,9 +11,9 @@
     ...Object.entries(WatchPartyQuality.PRESETS).map(([key, p]) => new Option(p.label, key)),
   )
   codec?.replaceChildren(
-    new Option('อัตโนมัติ (H.264, Linux ใช้ VP8)', 'auto'),
-    new Option('H.264 — ใช้ hardware encode ได้', 'h264'),
-    new Option('VP8 — ใช้ CPU', 'vp8'),
+    new Option('อัตโนมัติ (VP8, แนะนำ)', 'auto'),
+    new Option('H.264 — อาจกระตุกตอนฉากเปลี่ยนเร็ว', 'h264'),
+    new Option('VP8 — ลื่นสุด', 'vp8'),
     new Option('VP9 — ภาพดีกว่าที่ bitrate เท่ากัน แต่หนัก CPU', 'vp9'),
   )
 

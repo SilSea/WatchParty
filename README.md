@@ -11,8 +11,8 @@ Host (extension) --WebRTC--> LiveKit SFU --WebRTC--> Friends (web page)
 
 - **Host extension**: stream the current tab (video + audio), chat in a side panel, live send stats.
 - **Move the stream to another tab** without ending the party (popup button or `Alt+Shift+S`).
-- **Quality**: auto, 1080p60, 1080p30, 720p60, 720p30, 480p30; changeable while live. H.264 by default
-  (hardware encode on Windows/macOS), VP8/VP9 selectable.
+- **Quality**: auto, 1080p60, 1080p30, 720p60, 720p30, 480p30; changeable while live. VP8 by default,
+  H.264/VP9 selectable.
 - **Live title**: set it by hand, or let it follow the YouTube video title of the streamed tab.
   Other sites' tab titles are never sent automatically.
 - **Host monitor volume**: mute/turn down your own speakers; friends still hear full volume.
@@ -198,7 +198,8 @@ Quality starts low and sharpens over ~10-25 s while WebRTC measures the availabl
 | Cloudflare error 526 (invalid certificate) | B/C: `deploy/certs/origin.pem` isn't a Cloudflare Origin Certificate covering that hostname |
 | Cloudflare error 521 / 522 | Caddy isn't running or the port rule doesn't reach `CADDY_PORT` |
 | Choppy, low fps (side panel says "browser captures few frames") | streamed tab hidden or minimized: keep it visible |
-| Side panel says CPU limited | lower the quality, or use H.264 (hardware encode) |
+| Side panel says CPU limited | lower the quality |
+| Stutters on fast cuts / heavy effects with H.264 | through WebRTC the browser often encodes H.264 in software (OpenH264), which adds a keyframe at every scene cut and drops frames around it; use VP8 (the default) |
 | Black picture on Netflix etc. | DRM; not supported |
 
 ## Status

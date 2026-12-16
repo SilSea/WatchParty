@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Watch Party",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Stream a browser tab to friends through your own LiveKit server.",
   "minimum_chrome_version": "116",
   "permissions": ["tabCapture", "offscreen", "storage", "activeTab", "sidePanel"],

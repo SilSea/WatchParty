@@ -45,7 +45,7 @@ function renderStats(s) {
   const expected = Math.min(WatchPartyQuality.PRESETS[s.preset]?.fps ?? 30, s.sourceFps || 30)
   if (s.limit === 'cpu') {
     hint.className = 'warn'
-    hint.textContent = 'เครื่องเริ่ม encode ไม่ทัน (CPU) — ลองลดคุณภาพ หรือใช้ H.264'
+    hint.textContent = 'เครื่องทำงานไม่ทัน (CPU) — ลองลดคุณภาพ'
   } else if (s.limit === 'bandwidth') {
     hint.className = 'warn'
     hint.textContent = 'เน็ตขาออกไม่พอ — ลองลดคุณภาพ'

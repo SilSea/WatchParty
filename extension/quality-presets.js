@@ -65,10 +65,13 @@
     return { ...state, bad: 0, good: 0, settle: START_SETTLE }
   }
 
-  /** 'auto' -> H.264 (hardware encode on Windows/macOS/ChromeOS), VP8 on desktop Linux (no HW H.264 in Chrome). */
-  function pickCodec(setting, platform) {
-    if (setting && setting !== 'auto') return setting
-    return /linux/i.test(platform ?? '') && !/android|chrome ?os|cros/i.test(platform ?? '') ? 'vp8' : 'h264'
+  /**
+   * 'auto' -> VP8 everywhere. Measured through LiveKit: Chrome/Edge often encode H.264 with
+   * OpenH264 (software), which inserts a keyframe at every scene cut; at a capped bitrate the
+   * frames around those keyframes get dropped, so fast-cutting videos stutter. VP8 stays smooth.
+   */
+  function pickCodec(setting) {
+    return setting && setting !== 'auto' ? setting : 'vp8'
   }
 
   /** scaleResolutionDownBy so the encoded height is at most the preset height. */

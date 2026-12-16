@@ -113,7 +113,7 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor, qua
     name: 'tab-video',
     source: Track.Source.ScreenShare,
     simulcast: false,
-    videoCodec: Q.pickCodec(codec, navigator.userAgentData?.platform ?? navigator.platform),
+    videoCodec: Q.pickCodec(codec),
     screenShareEncoding: encoding,
     videoEncoding: encoding,
     degradationPreference: 'maintain-framerate',
