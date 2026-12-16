@@ -22,6 +22,13 @@ export async function countViewers(name: string): Promise<number> {
   return participants.filter((p) => !p.identity.startsWith('host-')).length
 }
 
+/** Participants / publishers per room, in one API call (for the lobby). */
+export async function roomStats(names: string[]): Promise<Map<string, { participants: number; publishers: number }>> {
+  if (!names.length) return new Map()
+  const list = await svc.listRooms(names)
+  return new Map(list.map((r) => [r.name, { participants: r.numParticipants, publishers: r.numPublishers }]))
+}
+
 /** Room metadata reaches every participant live (RoomMetadataChanged) and late joiners on connect. */
 export async function setLiveKitRoomTitle(name: string, title: string): Promise<void> {
   await svc.updateRoomMetadata(name, JSON.stringify({ title }))

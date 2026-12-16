@@ -9,10 +9,14 @@ export type Member = { name: string; viewerKey: string | null; ip: string }
 /** A room ban: future joins from the same browser (viewerKey) or IP are refused. IP never leaves the server. */
 export type Ban = { id: string; name: string; identities: Set<string>; viewerKey: string | null; ip: string; at: number }
 
+export type Visibility = 'private' | 'public' // private = link only; public = also listed in the lobby
+
 export type Room = {
   code: string
   hostKey: string
   title: string
+  hostName: string
+  visibility: Visibility
   createdAt: number
   members: Map<string, Member> // identity -> who joined
   bans: Map<string, Ban> // ban id -> ban
@@ -37,13 +41,15 @@ export class RoomStore {
     setInterval(() => this.#sweep(), 60_000).unref()
   }
 
-  create(title: string): Room {
+  create(title: string, hostName: string, visibility: Visibility = 'private'): Room {
     let code = makeCode()
     while (this.#rooms.has(code)) code = makeCode()
     const room: Room = {
       code,
       hostKey: randomBytes(24).toString('base64url'),
       title,
+      hostName,
+      visibility,
       createdAt: Date.now(),
       members: new Map(),
       bans: new Map(),
@@ -68,6 +74,10 @@ export class RoomStore {
 
   setTitle(room: Room, title: string): void {
     room.title = title
+  }
+
+  publicRooms(): Room[] {
+    return [...this.#rooms.values()].filter((r) => r.visibility === 'public')
   }
 
   recordJoin(room: Room, identity: string, member: Member): void {

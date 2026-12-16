@@ -7,8 +7,8 @@ import fastifyStatic from '@fastify/static'
 import rateLimit from '@fastify/rate-limit'
 import { config } from './config.ts'
 import { clientIpFrom } from './client-ip.ts'
-import { RoomStore, banInfo } from './rooms.ts'
-import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, removeViewer, setLiveKitRoomTitle, webhookReceiver } from './livekit.ts'
+import { RoomStore, banInfo, type Visibility } from './rooms.ts'
+import { countViewers, createLiveKitRoom, deleteLiveKitRoom, makeToken, removeViewer, roomStats, setLiveKitRoomTitle, webhookReceiver } from './livekit.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const webDir = path.resolve(here, '../../web')
@@ -51,6 +51,7 @@ const nameSchema = { type: 'string', minLength: 1, maxLength: 40, pattern: '\\S'
 // Random per-browser id from the viewer page (localStorage), so a ban covers reloads and other tabs.
 const viewerKeySchema = { type: 'string', pattern: '^[A-Za-z0-9_-]{16,64}$' }
 const identitySchema = { type: 'string', pattern: '^viewer-[0-9a-f-]{36}$' } // hosts can't be kicked
+const visibilitySchema = { type: 'string', enum: ['private', 'public'] }
 const codeParams = {
   type: 'object',
   required: ['code'],
@@ -60,7 +61,15 @@ const codeParams = {
 app.get('/api/health', async () => ({ ok: true }))
 
 // Host creates a room -> gets a publish token + the link to share.
-app.post<{ Body: { name: string; title?: string } }>(
+/** Public needs the lobby on and room under the public cap; returns an error reply body or null. */
+function publicNotAllowed(except?: string): { status: number; error: string; reason: string } | null {
+  if (!config.lobby) return { status: 403, error: 'Public rooms are turned off on this server', reason: 'lobby-off' }
+  if (rooms.publicRooms().filter((r) => r.code !== except).length >= config.maxPublicRooms)
+    return { status: 503, error: 'Too many public rooms right now', reason: 'public-full' }
+  return null
+}
+
+app.post<{ Body: { name: string; title?: string; visibility?: Visibility } }>(
   '/api/rooms',
   {
     config: limit(config.rateLimit.createRoom),
@@ -68,13 +77,16 @@ app.post<{ Body: { name: string; title?: string } }>(
       body: {
         type: 'object',
         required: ['name'],
-        properties: { name: nameSchema, title: titleSchema },
+        properties: { name: nameSchema, title: titleSchema, visibility: visibilitySchema },
       },
     },
   },
   async (req, reply) => {
     if (rooms.size >= config.maxRooms) return reply.code(503).send({ error: 'Server busy: too many open rooms' })
-    const room = rooms.create(req.body.title?.trim() || 'Watch Party')
+    const visibility = req.body.visibility ?? 'private'
+    const denied = visibility === 'public' ? publicNotAllowed() : null
+    if (denied) return reply.code(denied.status).send({ error: denied.error, reason: denied.reason })
+    const room = rooms.create(req.body.title?.trim() || 'Watch Party', req.body.name.trim(), visibility)
     try {
       await createLiveKitRoom(room.code, room.title)
     } catch (err) {
@@ -86,6 +98,7 @@ app.post<{ Body: { name: string; title?: string } }>(
       code: room.code,
       hostKey: room.hostKey,
       title: room.title,
+      visibility: room.visibility,
       token: (await makeToken(room.code, 'host', req.body.name)).token,
       livekitUrl: config.livekitHostUrl,
       viewerUrl: `${config.publicUrl}/r/${room.code}`,
@@ -133,6 +146,63 @@ app.post<{ Params: { code: string }; Body: { name: string; viewerKey?: string } 
     }
   },
 )
+
+// ---- Public / private ----
+// Host switches visibility while live. Private = link only (default); public = listed in the lobby.
+app.post<{ Params: { code: string }; Body: { hostKey: string; visibility: Visibility } }>(
+  '/api/rooms/:code/visibility',
+  {
+    config: limit(config.rateLimit.hostAction),
+    schema: {
+      params: codeParams,
+      body: { type: 'object', required: ['hostKey', 'visibility'], properties: { hostKey: hostKeySchema, visibility: visibilitySchema } },
+    },
+  },
+  async (req, reply) => {
+    const room = rooms.get(req.params.code)
+    if (!room) return reply.code(404).send({ error: 'Room not found' })
+    if (!rooms.isHost(room, req.body.hostKey)) return reply.code(403).send({ error: 'Not the host' })
+    if (req.body.visibility === 'public') {
+      const denied = publicNotAllowed(room.code)
+      if (denied) return reply.code(denied.status).send({ error: denied.error, reason: denied.reason })
+    }
+    room.visibility = req.body.visibility
+    lobbyCache = null // show/hide right away
+    return { ok: true, visibility: room.visibility }
+  },
+)
+
+// Lobby list: public rooms whose host is streaming. One LiveKit call per LOBBY_CACHE_MS however many
+// people have the lobby open. Never includes private rooms, host keys or tokens.
+type LobbyRoom = { code: string; title: string; hostName: string; viewers: number; createdAt: number }
+const LOBBY_CACHE_MS = 5000
+let lobbyCache: { at: number; rooms: LobbyRoom[] } | null = null
+let lobbyLoading: Promise<LobbyRoom[]> | null = null
+
+async function loadLobby(): Promise<LobbyRoom[]> {
+  const listed = rooms.publicRooms()
+  const stats = await roomStats(listed.map((r) => r.code))
+  return listed
+    .map((r) => ({ r, s: stats.get(r.code) }))
+    .filter(({ s }) => s && s.publishers > 0) // host is streaming
+    .map(({ r, s }) => ({ code: r.code, title: r.title, hostName: r.hostName, viewers: Math.max(0, s!.participants - 1), createdAt: r.createdAt }))
+    .sort((a, b) => b.viewers - a.viewers || b.createdAt - a.createdAt)
+}
+
+app.get('/api/rooms', { config: limit(config.rateLimit.lobby) }, async (req, reply) => {
+  if (!config.lobby) return reply.code(404).send({ error: 'Lobby is turned off on this server' })
+  if (!lobbyCache || Date.now() - lobbyCache.at > LOBBY_CACHE_MS) {
+    lobbyLoading ??= loadLobby().finally(() => { lobbyLoading = null })
+    try {
+      lobbyCache = { at: Date.now(), rooms: await lobbyLoading }
+    } catch (err) {
+      req.log.error(err, 'LiveKit listRooms failed')
+      return reply.code(502).send({ error: 'Cannot reach LiveKit server' })
+    }
+  }
+  reply.header('Cache-Control', 'public, max-age=5')
+  return { rooms: lobbyCache.rooms }
+})
 
 // ---- Host moderation: kick (can come back) / ban (this room only, until it closes) ----
 type HostBody = { hostKey: string }
@@ -270,6 +340,7 @@ app.post<{ Params: { code: string }; Body: { hostKey: string } }>(
     if (!room) return reply.code(404).send({ error: 'Room not found' })
     if (!rooms.isHost(room, req.body.hostKey)) return reply.code(403).send({ error: 'Not the host' })
     rooms.delete(room.code)
+    lobbyCache = null
     await deleteLiveKitRoom(room.code)
     return { ok: true }
   },

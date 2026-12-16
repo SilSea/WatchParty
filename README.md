@@ -171,6 +171,9 @@ new IP. A DNS failure keeps the current IP. Rooms that are live at that moment d
   through that proxy; otherwise anyone can send a fake header and get a fresh limit with every request.
   An unknown value stops the server at start-up.
 - `MAX_ROOMS` caps open rooms (`503` beyond it); `MAX_VIEWERS` caps viewers per room.
+- Rooms are private (link only) unless the host makes them public. `LOBBY=off` turns public rooms and the room
+  list off; `MAX_PUBLIC_ROOMS` caps how many can be public at once. The list (`GET /api/rooms`) shows only public
+  rooms whose host is streaming, is cached for 5 seconds, and never includes host keys or tokens.
 - Caddy blocks the LiveKit API (`/twirp`) on the public hostname; behind Cloudflare also add the WAF rule (setup B).
 - The host can kick a viewer (they may come back) or ban them from the room until it closes. A ban matches the
   viewer's browser (a random id the viewer page keeps) or their IP, so it also uses `CLIENT_IP_HEADER`.

@@ -2,7 +2,7 @@
 // Run: npm test
 import { RoomServiceClient } from 'livekit-server-sdk'
 
-const BASE = 'http://localhost:3000'
+const BASE = process.env.API_BASE ?? 'http://localhost:3000'
 const svc = new RoomServiceClient('http://localhost:7880', process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET)
 let pass = 0, fail = 0
 
@@ -75,6 +75,34 @@ check('get room shows new title', r.json?.title === 'Episode 2')
 check('room metadata updated', (await meta()).title === 'Episode 2')
 r = await req('POST', '/api/rooms/ZZZZZZ/title', { hostKey: room.hostKey, title: 'x' })
 check('title unknown room -> 404', r.status === 404)
+
+// Public / private + lobby (GET /api/rooms). Lobby only lists public rooms whose host is publishing;
+// nobody publishes in this test, so we check the list stays free of private/unstreamed rooms.
+{
+  r = await req('POST', '/api/rooms', { name: 'Pub', title: 'Public one', visibility: 'public' })
+  const pub = r.json
+  check('create public 200', r.status === 200 && pub.visibility === 'public', JSON.stringify(r.json))
+  check('default visibility private', room.visibility === 'private', room.visibility)
+  r = await req('POST', '/api/rooms', { name: 'x', visibility: 'secret' })
+  check('bad visibility -> 400', r.status === 400)
+  r = await req('GET', '/api/rooms')
+  check('lobby 200', r.status === 200 && Array.isArray(r.json?.rooms), JSON.stringify(r.json))
+  check('lobby hides rooms with no stream', !r.json.rooms.some((x) => x.code === pub.code))
+  check('lobby never lists private', !r.json.rooms.some((x) => x.code === room.code))
+  check('lobby has cache header', /max-age=5/.test(r.headers.get('cache-control') ?? ''))
+  check('lobby has no secrets', !/hostKey|token/.test(JSON.stringify(r.json)))
+  r = await req('POST', `/api/rooms/${pub.code}/visibility`, { hostKey: 'wrong', visibility: 'private' })
+  check('visibility wrong key -> 403', r.status === 403)
+  r = await req('POST', `/api/rooms/${pub.code}/visibility`, { hostKey: pub.hostKey, visibility: 'nope' })
+  check('visibility bad value -> 400', r.status === 400)
+  r = await req('POST', `/api/rooms/${pub.code}/visibility`, { hostKey: pub.hostKey, visibility: 'private' })
+  check('visibility -> private', r.status === 200 && r.json.visibility === 'private')
+  r = await req('POST', `/api/rooms/${pub.code}/visibility`, { hostKey: pub.hostKey, visibility: 'public' })
+  check('visibility -> public', r.status === 200 && r.json.visibility === 'public')
+  r = await req('POST', '/api/rooms/ZZZZZZ/visibility', { hostKey: 'k', visibility: 'public' })
+  check('visibility unknown room -> 404', r.status === 404)
+  await req('POST', `/api/rooms/${pub.code}/close`, { hostKey: pub.hostKey })
+}
 
 // Moderation: kick / ban / unban / bans (own room, so a ban doesn't block the rest of the run)
 {
