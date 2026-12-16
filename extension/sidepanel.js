@@ -27,40 +27,42 @@ function renderParty(party) {
   $('chat-form').querySelector('button').disabled = !live
 }
 
-// e.g. "Sending 1080p · 30 fps (source 30) · 5.8 Mbps · VP8 software (CPU) · Auto: 1080p 30fps" + a hint line.
+// Big status word (smooth / what to do), a small numbers line, and the rest under "Details".
+// The elements are static so the Details toggle stays open across the per-second updates.
 function renderStats(s) {
   const el = $('stats')
   el.hidden = !s
   if (!s) return
+  const head = $('stats-head')
+  const setHead = (cls, msg) => { head.className = `stats-head ${cls}`; head.textContent = msg }
   if (s.paused) {
-    el.replaceChildren(t('statsPaused'))
+    setHead('wait', t('statsPaused'))
+    $('stats-line').textContent = ''
+    $('stats-more').hidden = true
     return
   }
-  const enc = s.hardware === true ? t('encHardware') : s.hardware === false ? t('encSoftware') : ''
-  const parts = [
-    t('statsSend', { h: s.height || '?', fps: s.sendFps, src: s.sourceFps }),
-    s.kbps != null ? `${(s.kbps / 1000).toFixed(1)} Mbps` : null,
-    [s.codec?.toUpperCase(), enc].filter(Boolean).join(' '),
-    s.auto ? t('statsAuto', { preset: WatchPartyQuality.PRESETS[s.preset]?.label ?? s.preset }) : null,
-  ].filter(Boolean)
-  const line = document.createElement('div')
-  line.textContent = parts.join(' · ')
-  const hint = document.createElement('div')
   const expected = Math.min(WatchPartyQuality.PRESETS[s.preset]?.fps ?? 30, s.sourceFps || 30)
-  if (s.limit === 'cpu') {
-    hint.className = 'warn'
-    hint.textContent = t('warnCpu')
-  } else if (s.limit === 'bandwidth') {
-    hint.className = 'warn'
-    hint.textContent = t('warnBandwidth')
-  } else if (s.sourceFps > 0 && s.sourceFps < 20 && expected >= 15) {
-    hint.className = 'warn'
-    hint.textContent = t('warnSource')
-  } else if (expected >= 15 && s.sendFps >= expected * 0.8) {
-    hint.className = 'ok'
-    hint.textContent = t('statsOk')
-  }
-  el.replaceChildren(line, ...(hint.textContent ? [hint] : []))
+  if (s.limit === 'cpu') setHead('warn', t('warnCpu'))
+  else if (s.limit === 'bandwidth') setHead('warn', t('warnBandwidth'))
+  else if (s.sourceFps > 0 && s.sourceFps < 20 && expected >= 15) setHead('warn', t('warnSource'))
+  else if (expected >= 15 && s.sendFps >= expected * 0.8) setHead('ok', t('statsOk'))
+  else setHead('wait', t('statsMeasuring'))
+
+  $('stats-line').textContent = [
+    t('statsLine', { h: s.height || '?', fps: s.sendFps }),
+    s.kbps != null ? `${(s.kbps / 1000).toFixed(1)} Mbps` : null,
+    s.codec?.toUpperCase(),
+  ].filter(Boolean).join(' · ')
+
+  const enc = s.hardware === true ? t('encHardware') : s.hardware === false ? t('encSoftware') : null
+  $('stats-more').hidden = false
+  $('stats-detail').replaceChildren(
+    ...[
+      t('statsSource', { fps: s.sourceFps }),
+      enc && t('statsEncoder', { enc }),
+      s.auto && t('statsAuto', { preset: WatchPartyQuality.PRESETS[s.preset]?.label ?? s.preset }),
+    ].filter(Boolean).map((line) => Object.assign(document.createElement('div'), { textContent: line })),
+  )
 }
 
 // Log is capped at 100 entries, so re-rendering it whole is cheap and avoids diffing bugs.
@@ -92,12 +94,12 @@ chrome.storage.session.onChanged.addListener((changes) => {
 
 $('chat-form').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const text = $('chat-input').value.trim()
-  if (!text) return
+  const msg = $('chat-input').value.trim()
+  if (!msg) return
   $('chat-input').value = ''
-  const res = await chrome.runtime.sendMessage({ target: 'background', type: 'chat-send', text })
+  const res = await chrome.runtime.sendMessage({ target: 'background', type: 'chat-send', text: msg })
   if (res?.error) {
-    $('chat-input').value = text
+    $('chat-input').value = msg
     alert(res.errorI18n ? text(res.errorI18n) : res.error)
   }
 })

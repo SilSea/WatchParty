@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="popup.css">
@@ -12,17 +12,10 @@
     <input id="name" maxlength="40" data-i18n-placeholder="namePlaceholder">
 
     <label for="title" data-i18n="titleLabel"></label>
-    <input id="title" maxlength="200">
+    <input id="title" maxlength="200" aria-describedby="title-hint">
+    <p id="title-hint" class="hint" data-i18n="titleHint"></p>
 
-    <details>
-      <summary data-i18n="advanced"></summary>
-      <label for="server" data-i18n="serverUrl"></label>
-      <input id="server" placeholder="http://localhost:3000">
-      <label for="codec" data-i18n="codecLabel"></label>
-      <select id="codec"></select>
-    </details>
-
-    <button id="start" data-i18n="start"></button>
+    <button id="start" class="big" data-i18n="start"></button>
   </section>
 
   <section id="starting" hidden>
@@ -38,7 +31,6 @@
     </div>
     <p id="viewers" class="muted"></p>
     <p id="stream-tab" class="muted stream-tab"></p>
-    <button id="switch-tab" data-i18n="switchTab" hidden></button>
     <form id="party-title-form" class="party-title" hidden>
       <label for="party-title" data-i18n="partyTitle"></label>
       <div class="row">
@@ -50,9 +42,11 @@
         <button id="party-title-auto" type="button" class="link-btn" data-i18n="useYouTubeTitle" hidden></button>
       </div>
     </form>
-    <button id="open-chat" data-i18n="openChat"></button>
-    <button id="stop" class="danger" data-i18n="stop"></button>
+    <button id="open-chat" class="secondary" data-i18n="openChat"></button>
+    <button id="switch-tab" class="secondary" data-i18n="switchTab" hidden></button>
   </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
 
   <div class="quality-row">
     <label for="quality" data-i18n="quality"></label>
@@ -69,7 +63,16 @@
     <p class="hint" data-i18n="monitorHint"></p>
   </div>
 
-  <p id="error" class="error" hidden></p>
+  <details id="advanced">
+    <summary data-i18n="advanced"></summary>
+    <label for="server" data-i18n="serverUrl"></label>
+    <input id="server" placeholder="http://localhost:3000">
+    <label for="codec" data-i18n="codecLabel"></label>
+    <select id="codec"></select>
+  </details>
+
+  <button id="stop" class="danger stop" data-i18n="stop" hidden></button>
+
   <p class="hint shortcut-hint" data-i18n="shortcutHint"></p>
   <p id="version" class="version"></p>
 

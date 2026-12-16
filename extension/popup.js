@@ -31,12 +31,15 @@ function render(party) {
   $('idle').hidden = status !== 'idle'
   $('starting').hidden = status !== 'starting'
   $('live').hidden = status !== 'live'
+  $('advanced').hidden = status !== 'idle' // server/codec only matter before starting
+  $('stop').hidden = status !== 'live'
   $('error').hidden = !party?.error
   $('error').textContent = party?.errorI18n ? text(party.errorI18n) : party?.error ?? ''
   if (status === 'live') {
     $('live-status').textContent = t('liveRoom', { code: party.code })
     $('link').value = party.viewerUrl
-    $('viewers').textContent = t('viewersWatching', { n: party.viewers ?? 0 })
+    const n = party.viewers ?? 0
+    $('viewers').textContent = n ? t('viewersWatching', { n }) : t('noViewers')
     // Popup opened on another tab -> offer to move the stream here.
     $('switch-tab').hidden = currentTabId == null || currentTabId === party.tabId
   }

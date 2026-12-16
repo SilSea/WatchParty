@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="sidepanel.css">
@@ -20,7 +20,14 @@
         <button id="party-title-auto" type="button" class="link-btn" data-i18n="useYouTubeTitle" hidden></button>
       </div>
     </form>
-    <div id="stats" class="stats" hidden></div>
+    <div id="stats" class="stats" hidden>
+      <div id="stats-head" class="stats-head"></div>
+      <div id="stats-line" class="stats-line"></div>
+      <details id="stats-more" class="stats-more">
+        <summary data-i18n="statsDetails"></summary>
+        <div id="stats-detail"></div>
+      </details>
+    </div>
     <div class="quality">
       <span data-i18n="quality"></span>
       <select id="quality" data-i18n-aria="quality"></select>

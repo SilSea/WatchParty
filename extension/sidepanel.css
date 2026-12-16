@@ -46,3 +46,12 @@ button:disabled, input:disabled { opacity: 0.4; cursor: not-allowed; }
 .lang-toggle { display: inline-flex; border: 1px solid #262b36; border-radius: 6px; overflow: hidden; flex: none; }
 .lang-btn { padding: 2px 8px; border: 0; border-radius: 0; background: transparent; color: #8a93a6; font-size: 11px; }
 .lang-btn[aria-pressed="true"] { background: #6c8cff; color: #fff; }
+
+/* Stream status: big word + numbers + details */
+.stats-head { font-size: 14px; font-weight: 600; color: #e8eaf0; }
+.stats-head.ok { color: #3ecf8e; }
+.stats-head.warn { color: #f5a623; }
+.stats-head.wait { color: #8a93a6; font-weight: 400; }
+.stats-line { margin-top: 2px; }
+.stats-more summary { cursor: pointer; margin-top: 2px; }
+.stats-more div { padding-left: 12px; }
