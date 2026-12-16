@@ -167,6 +167,7 @@ app.post<{ Params: { code: string }; Body: { hostKey: string; visibility: Visibi
       if (denied) return reply.code(denied.status).send({ error: denied.error, reason: denied.reason })
     }
     room.visibility = req.body.visibility
+    if (room.visibility === 'private') room.thumb = null // never keep a picture of a private room
     lobbyCache = null // show/hide right away
     return { ok: true, visibility: room.visibility }
   },
@@ -174,7 +175,7 @@ app.post<{ Params: { code: string }; Body: { hostKey: string; visibility: Visibi
 
 // Lobby list: public rooms whose host is streaming. One LiveKit call per LOBBY_CACHE_MS however many
 // people have the lobby open. Never includes private rooms, host keys or tokens.
-type LobbyRoom = { code: string; title: string; hostName: string; viewers: number; createdAt: number }
+type LobbyRoom = { code: string; title: string; hostName: string; viewers: number; createdAt: number; thumb: string | null }
 const LOBBY_CACHE_MS = 5000
 let lobbyCache: { at: number; rooms: LobbyRoom[] } | null = null
 let lobbyLoading: Promise<LobbyRoom[]> | null = null
@@ -185,7 +186,14 @@ async function loadLobby(): Promise<LobbyRoom[]> {
   return listed
     .map((r) => ({ r, s: stats.get(r.code) }))
     .filter(({ s }) => s && s.publishers > 0) // host is streaming
-    .map(({ r, s }) => ({ code: r.code, title: r.title, hostName: r.hostName, viewers: Math.max(0, s!.participants - 1), createdAt: r.createdAt }))
+    .map(({ r, s }) => ({
+      code: r.code,
+      title: r.title,
+      hostName: r.hostName,
+      viewers: Math.max(0, s!.participants - 1),
+      createdAt: r.createdAt,
+      thumb: r.thumb ? `/api/rooms/${r.code}/thumb.jpg?v=${r.thumbAt}` : null,
+    }))
     .sort((a, b) => b.viewers - a.viewers || b.createdAt - a.createdAt)
 }
 
@@ -202,6 +210,50 @@ app.get('/api/rooms', { config: limit(config.rateLimit.lobby) }, async (req, rep
   }
   reply.header('Cache-Control', 'public, max-age=5')
   return { rooms: lobbyCache.rooms }
+})
+
+// Lobby thumbnail: the host's extension posts a small JPEG about once a minute while public.
+// Kept in memory (one per room), dropped when the room goes private or closes.
+const THUMB_MAX_BYTES = 50 * 1024
+app.post<{ Params: { code: string }; Body: { hostKey: string; image: string } }>(
+  '/api/rooms/:code/thumb',
+  {
+    bodyLimit: 100 * 1024, // base64 of THUMB_MAX_BYTES + JSON
+    config: limit(config.rateLimit.hostAction),
+    schema: {
+      params: codeParams,
+      body: {
+        type: 'object',
+        required: ['hostKey', 'image'],
+        properties: { hostKey: hostKeySchema, image: { type: 'string', maxLength: 70_000, pattern: '^[A-Za-z0-9+/]+={0,2}$' } },
+      },
+    },
+  },
+  async (req, reply) => {
+    const room = rooms.get(req.params.code)
+    if (!room) return reply.code(404).send({ error: 'Room not found' })
+    if (!rooms.isHost(room, req.body.hostKey)) return reply.code(403).send({ error: 'Not the host' })
+    if (room.visibility !== 'public') return reply.code(409).send({ error: 'Only public rooms have a thumbnail' })
+    const jpeg = Buffer.from(req.body.image, 'base64')
+    const isJpeg = jpeg.length > 4 && jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg[2] === 0xff
+    if (!isJpeg || jpeg.length > THUMB_MAX_BYTES) return reply.code(400).send({ error: 'Thumbnail must be a JPEG up to 50 KB' })
+    room.thumb = jpeg
+    room.thumbAt = Date.now()
+    lobbyCache = null
+    return { ok: true }
+  },
+)
+
+app.get<{ Params: { code: string } }>('/api/rooms/:code/thumb.jpg', { schema: { params: codeParams } }, async (req, reply) => {
+  const room = rooms.get(req.params.code)
+  if (!room || room.visibility !== 'public' || !room.thumb) return reply.code(404).send({ error: 'No thumbnail' })
+  // The URL carries ?v=<time>, so each new picture gets a new URL and old ones can be cached.
+  return reply
+    .type('image/jpeg')
+    .header('Cache-Control', 'public, max-age=300')
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Content-Security-Policy', "default-src 'none'")
+    .send(room.thumb)
 })
 
 // ---- Host moderation: kick (can come back) / ban (this room only, until it closes) ----

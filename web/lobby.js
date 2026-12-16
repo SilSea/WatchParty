@@ -79,6 +79,12 @@ function card(room) {
     el('span', { className: 'lb-badge lb-viewers', textContent: t('cardViewers', { n: room.viewers }) }),
   )
   thumb.style.background = `linear-gradient(135deg, hsl(${h} 55% 32%), hsl(${(h + 60) % 360} 55% 18%))`
+  // Thumbnail from the host's tab (only a same-origin /api path is accepted); letter stays as fallback.
+  if (typeof room.thumb === 'string' && room.thumb.startsWith(`/api/rooms/${room.code}/thumb.jpg`)) {
+    const img = el('img', { src: room.thumb, alt: '', loading: 'lazy', decoding: 'async' })
+    img.addEventListener('error', () => img.remove())
+    thumb.prepend(img)
+  }
   const avatar = el('span', { className: 'avatar', textContent: initial(room.hostName), ariaHidden: 'true' })
   avatar.style.background = `hsl(${hue(room.hostName)} 45% 42%)`
   const a = el('a', { className: 'lb-card', href: `/r/${encodeURIComponent(room.code)}` },

@@ -148,6 +148,7 @@ async function startParty({ tabId, server, name, title, visibility = 'private' }
     })
     if (!res?.ok) throw res?.error ? friendlyCaptureError(res.error) : i18nError('errCaptureFailed')
 
+    if (room.visibility === 'public') await chrome.runtime.sendMessage({ target: 'offscreen', type: 'thumbs', enabled: true }).catch(() => {})
     await chrome.action.setBadgeBackgroundColor({ color: '#e5484d' })
     await chrome.action.setBadgeText({ text: 'LIVE' })
     return await setState({ status: 'live' })
@@ -233,7 +234,22 @@ async function setVisibility(visibility) {
   const state = await getState()
   if (state.status !== 'live') throw i18nError('errNotStarted')
   const res = await api(state.server, `/api/rooms/${state.code}/visibility`, { hostKey: state.hostKey, visibility })
+  // Thumbnails only while public (the server also drops the old one on private).
+  await chrome.runtime.sendMessage({ target: 'offscreen', type: 'thumbs', enabled: res.visibility === 'public' }).catch(() => {})
   return setState({ visibility: res.visibility })
+}
+
+/** Lobby thumbnail from the offscreen document. Best effort: a failed upload is just skipped. */
+async function uploadThumb(data) {
+  const state = await getState()
+  if (state.status !== 'live' || state.visibility !== 'public' || typeof data !== 'string') return { ok: false }
+  try {
+    await api(state.server, `/api/rooms/${state.code}/thumb`, { hostKey: state.hostKey, image: data })
+    return { ok: true }
+  } catch (err) {
+    console.warn('thumbnail upload failed', err?.message ?? err)
+    return { ok: false }
+  }
 }
 
 // ---- Moderation (host only; the server checks hostKey) ----
@@ -298,6 +314,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     'set-title': () => setTitle(msg.title, 'manual'),
     'title-auto': () => setAutoTitle(),
     visibility: () => setVisibility(msg.visibility === 'public' ? 'public' : 'private'),
+    thumb: () => uploadThumb(msg.data),
     kick: () => kickViewer(msg.identity),
     ban: () => banViewer(msg.identity),
     unban: () => unbanViewer(msg.banId),

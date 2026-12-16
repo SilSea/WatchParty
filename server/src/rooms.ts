@@ -17,6 +17,8 @@ export type Room = {
   title: string
   hostName: string
   visibility: Visibility
+  thumb: Buffer | null // lobby thumbnail (JPEG), public rooms only
+  thumbAt: number // when it was set; versions the thumbnail URL
   createdAt: number
   members: Map<string, Member> // identity -> who joined
   bans: Map<string, Ban> // ban id -> ban
@@ -50,6 +52,8 @@ export class RoomStore {
       title,
       hostName,
       visibility,
+      thumb: null,
+      thumbAt: 0,
       createdAt: Date.now(),
       members: new Map(),
       bans: new Map(),
