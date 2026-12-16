@@ -76,3 +76,6 @@ button.danger-outline { background: transparent; border: 1px solid #e5484d; colo
 .vis-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; }
 .vis-row.public .vis-state { color: #f5a623; }
 .vis-warn { flex-basis: 100%; color: #f5a623; font-size: 11px; }
+
+/* Viewer names and chat come from strangers: isolate their text direction. */
+.member, .who, #messages li, #member-menu-name { unicode-bidi: isolate; }

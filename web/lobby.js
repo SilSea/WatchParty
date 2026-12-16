@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id)
 const { t } = WatchPartyI18n
 const REFRESH_MS = 15000
-const CODE_RE = /^[A-Za-z0-9]{6}$/
+const CODE_RE = /^[A-Za-z0-9]{8}$/
 
 let rooms = [] // last list from the server
 let state = 'loading' // loading | ok | error | off
@@ -15,10 +15,10 @@ WatchPartyI18n.mountToggle($('lang'))
 WatchPartyI18n.onChange(render)
 
 // ---------- Join by code ----------
-/** Accepts "ABC123", "abc123" or a full link ".../r/ABC123". */
+/** Accepts "ABCD2345", "abcd2345" or a full link ".../r/ABCD2345". */
 function codeFrom(input) {
   const s = input.trim()
-  const fromLink = s.match(/\/r\/([A-Za-z0-9]{6})(?:[/?#]|$)/)
+  const fromLink = s.match(/\/r\/([A-Za-z0-9]{8})(?:[/?#]|$)/)
   if (fromLink) return fromLink[1].toUpperCase()
   return CODE_RE.test(s) ? s.toUpperCase() : null
 }

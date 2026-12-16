@@ -56,3 +56,5 @@
   .lobby { padding: 8px 12px 32px; }
   .live-head h1 { font-size: 18px; }
 }
+
+.lb-card-title, .lb-sub { unicode-bidi: isolate; }

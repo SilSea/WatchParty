@@ -174,7 +174,14 @@ new IP. A DNS failure keeps the current IP. Rooms that are live at that moment d
   An unknown value stops the server at start-up.
 - `MAX_ROOMS` caps open rooms (`503` beyond it) and `MAX_ROOMS_PER_IP` the rooms one public IP may hold (default 3,
   `429`); `MAX_VIEWERS` caps viewers per room. A room is freed as soon as LiveKit closes it (nobody in it for
-  10 minutes), not only when the host ends it.
+  10 minutes), not only when the host ends it; every 5 minutes the server also drops rooms LiveKit no longer has,
+  and any room older than `ROOM_MAX_HOURS` (default 24). LiveKit itself never creates rooms on its own
+  (`auto_create: false`).
+- Room codes are 8 characters (40 bits): a private room's link is its only secret. Each IP may try 20 unknown codes
+  per 10 minutes (`429` after that), on top of the per-minute limits.
+- Names and titles lose control characters and invisible / text-direction marks; pages isolate stranger-written
+  text. Pages are served with a strict Content-Security-Policy (scripts and styles from the same origin only,
+  connections only to this server and `LIVEKIT_URL`, no framing).
 - Rooms are private (link only) unless the host makes them public. `LOBBY=off` turns public rooms and the room
   list off; `MAX_PUBLIC_ROOMS` caps how many can be public at once. The list (`GET /api/rooms`) shows only public
   rooms whose host is streaming, is cached for 5 seconds, and never includes host keys or tokens.

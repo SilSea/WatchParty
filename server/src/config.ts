@@ -35,5 +35,7 @@ export const config = {
     hostAction: Number(process.env.RATE_LIMIT_HOST_PER_MIN ?? 60), // title / close (wrong hostKey guessing)
     lobby: Number(process.env.RATE_LIMIT_LOBBY_PER_MIN ?? 60), // GET /api/rooms (the page refreshes every 15 s)
   },
-  roomTtlMs: 12 * 60 * 60 * 1000,
+  // A room ends when LiveKit closes it (nobody in it for 10 min) or the host ends it; this is only the
+  // upper bound for one that never ends (e.g. left streaming for days).
+  roomMaxAgeMs: Number(process.env.ROOM_MAX_HOURS ?? 24) * 60 * 60 * 1000,
 }

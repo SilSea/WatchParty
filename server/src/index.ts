@@ -14,8 +14,59 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const webDir = path.resolve(here, '../../web')
 const vendorDir = path.resolve(here, '../node_modules/livekit-client/dist')
 
-const rooms = new RoomStore(config.roomTtlMs)
+const rooms = new RoomStore()
 const app = Fastify({ logger: { level: 'info' }, bodyLimit: 16 * 1024 })
+
+// Security headers. Pages: scripts/styles from this origin only, media/data only to this origin and
+// LiveKit, never framed. Everything: no MIME sniffing, no full URL (room code) in Referer elsewhere.
+const lkUrl = new URL(config.livekitUrl)
+const lkOrigins = `${lkUrl.protocol}//${lkUrl.host} ${lkUrl.protocol === 'wss:' ? 'https:' : 'http:'}//${lkUrl.host}`
+const PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  `connect-src 'self' ${lkOrigins}`,
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ')
+app.addHook('onSend', async (_req, reply, payload) => {
+  reply.header('X-Content-Type-Options', 'nosniff')
+  reply.header('Referrer-Policy', 'same-origin')
+  if (String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
+    reply.header('Content-Security-Policy', PAGE_CSP)
+    reply.header('X-Frame-Options', 'DENY')
+  }
+  return payload
+})
+
+// Names and titles are shown to strangers: drop control characters and invisible / text-direction
+// marks (they can disguise a name or flip the text around it). ZWJ stays (emoji sequences).
+const UNSAFE_CHARS = /[\p{Cc}\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u061C\uFEFF]/gu
+const cleanText = (s: string) => s.replace(UNSAFE_CHARS, '').trim()
+
+// Room-code guessing: each IP may look up / join only MISS_LIMIT unknown codes per window.
+const MISS_LIMIT = 20
+const MISS_WINDOW_MS = 10 * 60 * 1000
+const misses = new Map<string, { n: number; until: number }>()
+function tooManyMisses(ip: string): boolean {
+  const m = misses.get(ip)
+  return !!m && m.until > Date.now() && m.n >= MISS_LIMIT
+}
+function recordMiss(ip: string): void {
+  const now = Date.now()
+  let m = misses.get(ip)
+  if (!m || m.until <= now) {
+    if (misses.size > 100_000) misses.clear() // bound memory under a wide attack
+    m = { n: 0, until: now + MISS_WINDOW_MS }
+    misses.set(ip, m)
+  }
+  m.n++
+}
+const missReply = { error: 'Too many unknown room codes, try again later', reason: 'too-many-misses' }
 
 // The extension popup calls this API from a chrome-extension:// origin.
 app.addHook('onRequest', async (req, reply) => {
@@ -55,7 +106,7 @@ const visibilitySchema = { type: 'string', enum: ['private', 'public'] }
 const codeParams = {
   type: 'object',
   required: ['code'],
-  properties: { code: { type: 'string', pattern: '^[A-Za-z0-9]{6}$' } },
+  properties: { code: { type: 'string', pattern: '^[A-Za-z0-9]{8}$' } },
 }
 
 app.get('/api/health', async () => ({ ok: true }))
@@ -89,7 +140,9 @@ app.post<{ Body: { name: string; title?: string; visibility?: Visibility } }>(
     const visibility = req.body.visibility ?? 'private'
     const denied = visibility === 'public' ? publicNotAllowed() : null
     if (denied) return reply.code(denied.status).send({ error: denied.error, reason: denied.reason })
-    const room = rooms.create(req.body.title?.trim() || 'Watch Party', req.body.name.trim(), visibility, ip)
+    const hostName = cleanText(req.body.name)
+    if (!hostName) return reply.code(400).send({ error: 'Name is empty' })
+    const room = rooms.create(cleanText(req.body.title ?? '') || 'Watch Party', hostName, visibility, ip)
     try {
       await createLiveKitRoom(room.code, room.title)
     } catch (err) {
@@ -102,7 +155,7 @@ app.post<{ Body: { name: string; title?: string; visibility?: Visibility } }>(
       hostKey: room.hostKey,
       title: room.title,
       visibility: room.visibility,
-      token: (await makeToken(room.code, 'host', req.body.name)).token,
+      token: (await makeToken(room.code, 'host', hostName)).token,
       livekitUrl: config.livekitHostUrl,
       viewerUrl: `${config.publicUrl}/r/${room.code}`,
     }
@@ -110,8 +163,13 @@ app.post<{ Body: { name: string; title?: string; visibility?: Visibility } }>(
 )
 
 app.get<{ Params: { code: string } }>('/api/rooms/:code', { config: limit(config.rateLimit.lookup), schema: { params: codeParams } }, async (req, reply) => {
+  const ip = clientIp(req)
+  if (tooManyMisses(ip)) return reply.code(429).send(missReply)
   const room = rooms.get(req.params.code)
-  if (!room) return reply.code(404).send({ error: 'Room not found' })
+  if (!room) {
+    recordMiss(ip)
+    return reply.code(404).send({ error: 'Room not found' })
+  }
   return { code: room.code, title: room.title }
 })
 
@@ -126,9 +184,15 @@ app.post<{ Params: { code: string }; Body: { name: string; viewerKey?: string } 
     },
   },
   async (req, reply) => {
-    const room = rooms.get(req.params.code)
-    if (!room) return reply.code(404).send({ error: 'Room not found' })
     const ip = clientIp(req)
+    if (tooManyMisses(ip)) return reply.code(429).send(missReply)
+    const room = rooms.get(req.params.code)
+    if (!room) {
+      recordMiss(ip)
+      return reply.code(404).send({ error: 'Room not found' })
+    }
+    const name = cleanText(req.body.name)
+    if (!name) return reply.code(400).send({ error: 'Name is empty' })
     const viewerKey = req.body.viewerKey ?? null
     if (rooms.findBan(room, viewerKey, ip)) return reply.code(403).send({ error: 'Banned from this room', reason: 'banned' })
     let viewers: number
@@ -139,8 +203,8 @@ app.post<{ Params: { code: string }; Body: { name: string; viewerKey?: string } 
       return reply.code(502).send({ error: 'Cannot reach LiveKit server' })
     }
     if (viewers >= config.maxViewers) return reply.code(409).send({ error: 'Room is full' })
-    const { token, identity } = await makeToken(room.code, 'viewer', req.body.name)
-    rooms.recordJoin(room, identity, { name: req.body.name, viewerKey, ip })
+    const { token, identity } = await makeToken(room.code, 'viewer', name)
+    rooms.recordJoin(room, identity, { name, viewerKey, ip })
     return {
       code: room.code,
       title: room.title,
@@ -183,6 +247,8 @@ const LOBBY_CACHE_MS = 5000
 let lobbyCache: { at: number; rooms: LobbyRoom[] } | null = null
 let lobbyLoading: Promise<LobbyRoom[]> | null = null
 
+const thumbUrl = (r: { code: string; thumb: Buffer | null; thumbAt: number }) => (r.thumb ? `/api/rooms/${r.code}/thumb.jpg?v=${r.thumbAt}` : null)
+
 async function loadLobby(): Promise<LobbyRoom[]> {
   const listed = rooms.publicRooms()
   const stats = await roomStats(listed.map((r) => r.code))
@@ -195,7 +261,7 @@ async function loadLobby(): Promise<LobbyRoom[]> {
       hostName: r.hostName,
       viewers: Math.max(0, s!.participants - 1),
       createdAt: r.createdAt,
-      thumb: r.thumb ? `/api/rooms/${r.code}/thumb.jpg?v=${r.thumbAt}` : null,
+      thumb: thumbUrl(r),
     }))
     .sort((a, b) => b.viewers - a.viewers || b.createdAt - a.createdAt)
 }
@@ -212,7 +278,13 @@ app.get('/api/rooms', { config: limit(config.rateLimit.lobby) }, async (req, rep
     }
   }
   reply.header('Cache-Control', 'public, max-age=5')
-  return { rooms: lobbyCache.rooms }
+  // The cached list may be a few seconds old: re-check each room now, so a room that just went
+  // private (or closed) is never listed, and title / thumbnail are current.
+  const list = lobbyCache.rooms.flatMap((c) => {
+    const r = rooms.get(c.code)
+    return r && r.visibility === 'public' ? [{ ...c, title: r.title, thumb: thumbUrl(r) }] : []
+  })
+  return { rooms: list }
 })
 
 // Lobby thumbnail: the host's extension posts a small JPEG about once a minute while public.
@@ -253,7 +325,7 @@ app.get<{ Params: { code: string } }>('/api/rooms/:code/thumb.jpg', { schema: { 
   // The URL carries ?v=<time>, so each new picture gets a new URL and old ones can be cached.
   return reply
     .type('image/jpeg')
-    .header('Cache-Control', 'public, max-age=300')
+    .header('Cache-Control', 'private, max-age=60') // not in shared caches: gone the moment the room goes private
     .header('X-Content-Type-Options', 'nosniff')
     .header('Content-Security-Policy', "default-src 'none'")
     .send(room.thumb)
@@ -376,7 +448,8 @@ app.post<{ Params: { code: string }; Body: { hostKey: string; title: string } }>
     const room = rooms.get(req.params.code)
     if (!room) return reply.code(404).send({ error: 'Room not found' })
     if (!rooms.isHost(room, req.body.hostKey)) return reply.code(403).send({ error: 'Not the host' })
-    const title = req.body.title.trim()
+    const title = cleanText(req.body.title)
+    if (!title) return reply.code(400).send({ error: 'Title is empty' })
     try {
       await setLiveKitRoomTitle(room.code, title)
     } catch (err) {
@@ -409,6 +482,35 @@ app.post<{ Params: { code: string }; Body: { hostKey: string } }>(
   },
 )
 
+// Every few minutes: drop rooms LiveKit no longer has (a missed room_finished webhook, e.g. while this
+// server was restarting) and rooms past ROOM_MAX_HOURS. Rooms still streaming are kept however old
+// they are, up to that cap. Also forgets expired code-guessing counters.
+const RECONCILE_MS = 5 * 60 * 1000
+const NEW_ROOM_GRACE_MS = 2 * 60 * 1000 // LiveKit room creation in progress
+async function reconcile(): Promise<void> {
+  const now = Date.now()
+  for (const [ip, m] of misses) if (m.until <= now) misses.delete(ip)
+  const list = rooms.all()
+  if (!list.length) return
+  let live: Awaited<ReturnType<typeof roomStats>>
+  try {
+    live = await roomStats(list.map((r) => r.code))
+  } catch (err) {
+    app.log.error(err, 'reconcile: LiveKit listRooms failed')
+    return
+  }
+  for (const r of list) {
+    const gone = !live.has(r.code) && now - r.createdAt > NEW_ROOM_GRACE_MS
+    const tooOld = now - r.createdAt > config.roomMaxAgeMs
+    if (!gone && !tooOld) continue
+    app.log.info({ room: r.code, gone, tooOld }, 'reconcile: removing room')
+    rooms.delete(r.code)
+    lobbyCache = null
+    if (tooOld) await deleteLiveKitRoom(r.code)
+  }
+}
+setInterval(() => void reconcile(), RECONCILE_MS).unref()
+
 // Static assets for the lobby (/) and the viewer page (/r/CODE).
 // no-cache = always revalidate (ETag). index: false: "/" is the lobby route below, not a file.
 await app.register(fastifyStatic, {
@@ -440,4 +542,4 @@ app.get('/', sendPage(lobbyPage)) // join by code always works; the room list hi
 app.get('/r/:code', sendPage(roomPage))
 
 await app.listen({ port: config.port, host: config.host })
-app.log.info(`Viewer links look like ${config.publicUrl}/r/ABC123`)
+app.log.info(`Viewer links look like ${config.publicUrl}/r/ABCD2345`)

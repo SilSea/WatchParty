@@ -27,7 +27,7 @@ check('health', r.status === 200 && r.json?.ok === true)
 r = await req('POST', '/api/rooms', { name: 'Host', title: 'Movie night' })
 check('create 200', r.status === 200, JSON.stringify(r.json))
 const room = r.json
-check('create has 6-char code', /^[A-Z2-9]{6}$/.test(room.code))
+check('create has 8-char code', /^[A-Z2-9]{8}$/.test(room.code))
 const publicUrl = (process.env.PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 check('create has viewerUrl', room.viewerUrl === `${publicUrl}/r/${room.code}`, room.viewerUrl)
 check('CORS header', r.headers.get('access-control-allow-origin') === '*')
@@ -47,7 +47,7 @@ check('viewer token: no publish, can subscribe + data',
   viewer.video.canPublish === false && viewer.video.canSubscribe === true && viewer.video.canPublishData === true)
 check('viewer name in token', viewer.name === 'Friend')
 
-r = await req('POST', '/api/rooms/ZZZZZZ/join', { name: 'x' })
+r = await req('POST', '/api/rooms/ZZZZZZZZ/join', { name: 'x' })
 check('join unknown room -> 404', r.status === 404)
 r = await req('POST', `/api/rooms/${room.code}/join`, {})
 check('join without name -> 400', r.status === 400)
@@ -74,7 +74,7 @@ check('title ok (trimmed)', r.status === 200 && r.json.title === 'Episode 2', JS
 r = await req('GET', `/api/rooms/${room.code}`)
 check('get room shows new title', r.json?.title === 'Episode 2')
 check('room metadata updated', (await meta()).title === 'Episode 2')
-r = await req('POST', '/api/rooms/ZZZZZZ/title', { hostKey: room.hostKey, title: 'x' })
+r = await req('POST', '/api/rooms/ZZZZZZZZ/title', { hostKey: room.hostKey, title: 'x' })
 check('title unknown room -> 404', r.status === 404)
 
 // Public / private + lobby (GET /api/rooms). Lobby only lists public rooms whose host is publishing;
@@ -100,7 +100,7 @@ check('title unknown room -> 404', r.status === 404)
   check('visibility -> private', r.status === 200 && r.json.visibility === 'private')
   r = await req('POST', `/api/rooms/${pub.code}/visibility`, { hostKey: pub.hostKey, visibility: 'public' })
   check('visibility -> public', r.status === 200 && r.json.visibility === 'public')
-  r = await req('POST', '/api/rooms/ZZZZZZ/visibility', { hostKey: 'k', visibility: 'public' })
+  r = await req('POST', '/api/rooms/ZZZZZZZZ/visibility', { hostKey: 'k', visibility: 'public' })
   check('visibility unknown room -> 404', r.status === 404)
   // Thumbnails (public rooms only, JPEG <= 50 KB)
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]).toString('base64')
@@ -115,7 +115,7 @@ check('title unknown room -> 404', r.status === 404)
   r = await req('POST', `/api/rooms/${pub.code}/thumb`, { hostKey: pub.hostKey, image: jpeg })
   check('thumb ok', r.status === 200)
   let img = await fetch(`${BASE}/api/rooms/${pub.code}/thumb.jpg?v=1`)
-  check('thumb served as jpeg + nosniff', img.status === 200 && img.headers.get('content-type') === 'image/jpeg' && img.headers.get('x-content-type-options') === 'nosniff')
+  check('thumb served as jpeg + nosniff, private cache', img.headers.get('cache-control')?.startsWith('private') && img.status === 200 && img.headers.get('content-type') === 'image/jpeg' && img.headers.get('x-content-type-options') === 'nosniff')
   await req('POST', `/api/rooms/${pub.code}/visibility`, { hostKey: pub.hostKey, visibility: 'private' })
   img = await fetch(`${BASE}/api/rooms/${pub.code}/thumb.jpg?v=1`)
   check('private -> thumb gone', img.status === 404)
@@ -216,6 +216,34 @@ check('title unknown room -> 404', r.status === 404)
 
   await post(`/api/rooms/${mod.code}/close`, { hostKey: mod.hostKey })
 
+  // Room-code guessing: 20 unknown codes per IP per 10 min, then 429 (other IPs unaffected)
+  if (header !== 'none') {
+    const guesser = '198.51.100.200'
+    let last = null
+    for (let i = 0; i < 21; i++) {
+      const res = await fetch(`${BASE}/api/rooms/ZZZZZZ${String(i).padStart(2, '2').replace(/[01]/g, '9')}`, { headers: ipHeaders(guesser) })
+      last = res.status
+    }
+    check('21st unknown code from one IP -> 429', last === 429, last)
+    r = await post(`/api/rooms/${other.code}/join`, { name: 'G', viewerKey: 'G'.repeat(24) }, guesser)
+    check('guesser blocked from joining too', r.status === 429 && r.json?.reason === 'too-many-misses')
+    r = await post(`/api/rooms/${other.code}/join`, { name: 'Fine', viewerKey: 'H'.repeat(24) }, '198.51.100.201')
+    check('other IP unaffected', r.status === 200)
+  }
+  r = await req('GET', '/api/rooms/ABC234')
+  check('old 6-char code format -> 400', r.status === 400)
+
+  // Names / titles: control + direction characters removed
+  const bidi = (await post('/api/rooms', { name: 'Ev\u202Eil\u200B', title: 'T\u0007itle\u2066' }, '198.51.100.90')).json
+  check('host name + title cleaned', bidi.title === 'Title', JSON.stringify(bidi.title))
+  r = await post(`/api/rooms/${bidi.code}/join`, { name: '\u202E\u200F' }, '198.51.100.90')
+  check('name of only invisible chars -> 400', r.status === 400)
+  r = await post(`/api/rooms/${bidi.code}/join`, { name: 'Fam 👨\u200D👩', viewerKey: 'J'.repeat(24) }, '198.51.100.90')
+  check('ZWJ emoji kept', r.status === 200 && claims(r.json.token).name === 'Fam 👨\u200D👩', claims(r.json.token ?? 'a.e30.b').name)
+  r = await post(`/api/rooms/${bidi.code}/title`, { hostKey: bidi.hostKey, title: '\u202E' }, '198.51.100.90')
+  check('title of only invisible chars -> 400', r.status === 400)
+  await post(`/api/rooms/${bidi.code}/close`, { hostKey: bidi.hostKey }, '198.51.100.90')
+
   // Open rooms per public IP
   if (header !== 'none') {
     const capIp = '198.51.100.77'
@@ -296,5 +324,19 @@ const limitedRun = ((process.env.CLIENT_IP_HEADER ?? '').trim() || 'none') === '
 check('room gone after close', r.status === 404 || (limitedRun && r.status === 429), r.status)
 check('livekit room deleted', !(await lkRooms()).includes(room.code))
 
+// Security headers
+{
+  const page = await fetch(`${BASE}/`)
+  const csp = page.headers.get('content-security-policy') ?? ''
+  check('lobby page CSP', csp.includes("script-src 'self'") && csp.includes("frame-ancestors 'none'"), csp)
+  check('page X-Frame-Options DENY', page.headers.get('x-frame-options') === 'DENY')
+  const roomPage = await fetch(`${BASE}/r/ABCD2345`)
+  check('room page CSP allows LiveKit', /connect-src 'self' wss?:\/\//.test(roomPage.headers.get('content-security-policy') ?? ''))
+  const raw = await fetch(`${BASE}/room.html`)
+  check('static html also gets CSP', !!raw.headers.get('content-security-policy'))
+  const api = await fetch(`${BASE}/api/health`)
+  check('api nosniff + referrer policy', api.headers.get('x-content-type-options') === 'nosniff' && api.headers.get('referrer-policy') === 'same-origin')
+  check('api json has no CSP (pages only)', !api.headers.get('content-security-policy'))
+}
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -33,7 +33,8 @@ export type Room = {
 /** Public view of a ban for the host: no IP, no viewerKey. */
 export const banInfo = (b: Ban) => ({ banId: b.id, name: b.name, at: b.at })
 
-function makeCode(length = 6): string {
+// 8 chars = 40 bits: a private room's link is its only secret, so it must not be guessable.
+function makeCode(length = 8): string {
   const bytes = randomBytes(length)
   let out = ''
   for (const b of bytes) out += ALPHABET[b % ALPHABET.length]
@@ -42,12 +43,6 @@ function makeCode(length = 6): string {
 
 export class RoomStore {
   #rooms = new Map<string, Room>()
-  #ttlMs: number
-
-  constructor(ttlMs: number) {
-    this.#ttlMs = ttlMs
-    setInterval(() => this.#sweep(), 60_000).unref()
-  }
 
   create(title: string, hostName: string, visibility: Visibility = 'private', creatorIp = ''): Room {
     let code = makeCode()
@@ -152,10 +147,7 @@ export class RoomStore {
     this.#rooms.delete(code.toUpperCase())
   }
 
-  #sweep(): void {
-    const now = Date.now()
-    for (const [code, room] of this.#rooms) {
-      if (now - room.createdAt > this.#ttlMs) this.#rooms.delete(code)
-    }
+  all(): Room[] {
+    return [...this.#rooms.values()]
   }
 }

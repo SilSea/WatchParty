@@ -213,3 +213,6 @@ body.theater .chat { position: static; height: 560px; margin-top: 16px; }
 
 /* Action under a player message (e.g. "Join again" after a kick) */
 #waiting-action { pointer-events: auto; }
+
+/* Names/titles/messages come from strangers: keep their text direction from leaking into the line. */
+.msg-name, .msg-text, #host-name, #title, #join-title { unicode-bidi: isolate; }
