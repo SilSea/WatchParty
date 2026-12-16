@@ -1,25 +1,30 @@
+# Images are pinned (tag + digest) so a rebuild/restart never pulls a newer, untested version.
+# To upgrade: change the tag, `docker pull` it, copy the new digest here, test, commit.
 services:
   livekit:
-    image: livekit/livekit-server:latest
+    image: livekit/livekit-server:v1.14.0@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
     restart: unless-stopped
-    # NODE_IP     = IP viewers send media to (public IP, or a DDNS relay IP). Local test: 127.0.0.1.
-    # RTC_UDP_PORT = media UDP port. Must be the SAME number outside (router / relay) and inside,
-    #               because LiveKit tells viewers to send to NODE_IP:RTC_UDP_PORT.
+    # deploy/livekit-entry.sh picks --node-ip (the IP viewers send media to) and, when
+    # NODE_IP_HOST is a DDNS/relay name, restarts LiveKit if that name's IP changes.
+    entrypoint: ["/bin/sh", "/entry.sh"]
     command:
       - --config
       - /etc/livekit.yaml
-      - --node-ip
-      - "${NODE_IP:-127.0.0.1}"
+      # Media UDP port: the SAME number outside (router / relay rule) and inside.
       - --udp-port
       - "${RTC_UDP_PORT:-7882}"
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+      NODE_IP: "${NODE_IP:-127.0.0.1}"           # used when NODE_IP_HOST is empty
+      NODE_IP_HOST: "${NODE_IP_HOST:-}"           # e.g. a DDNS / relay hostname
+      NODE_IP_CHECK_SECONDS: "${NODE_IP_CHECK_SECONDS:-300}"
     ports:
-      - "7880:7880"                                        # signaling (WebSocket) + API; public only via Cloudflare
+      - "7880:7880"                                        # signaling (WebSocket) + API; public only via a proxy
       - "7881:7881"                                        # WebRTC TCP fallback (local only for now)
       - "${RTC_UDP_PORT:-7882}:${RTC_UDP_PORT:-7882}/udp"  # WebRTC UDP media
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
+      - ./deploy/livekit-entry.sh:/entry.sh:ro
 
   # Token API + viewer page (starts with Docker, like LiveKit). Rebuild after code changes:
   # `npm run up` in server/ (or `docker compose up -d --build`).

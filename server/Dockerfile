@@ -1,5 +1,6 @@
 # Token API + viewer page. Build context = repo root (needs server/ and web/).
-FROM node:24-slim
+# Pinned (tag + digest); see docker-compose.yml for how to upgrade.
+FROM node:24.24.0-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ENV NODE_ENV=production
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
