@@ -23,6 +23,14 @@ let statsTimer = null
 let prevOut = null
 let wasPaused = true
 
+// Lobby thumbnail (public rooms only; background turns it on/off): a small JPEG of the captured tab.
+const THUMB_FIRST_MS = 3000
+const THUMB_EVERY_MS = 60000
+const THUMB_W = 320
+const THUMB_H = 180
+const THUMB_MAX_BYTES = 50 * 1024 // server limit
+let thumbTimer = null
+
 function applyMonitor() {
   if (!monitorGain || !audioCtx) return
   const level = monitor.muted ? 0 : Math.min(1, Math.max(0, Number(monitor.volume) || 0))
@@ -58,6 +66,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     setQuality(msg.quality).then(() => sendResponse({ ok: true }), (err) => sendResponse({ ok: false, error: String(err) }))
     return true
   }
+  if (msg.type === 'thumbs') {
+    setThumbs(!!msg.enabled)
+    sendResponse({ ok: true })
+  }
   if (msg.type === 'chat-send') {
     sendChat(msg.text).then(
       () => sendResponse({ ok: true }),
@@ -67,17 +79,84 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 })
 
+function setThumbs(enabled) {
+  clearTimeout(thumbTimer)
+  thumbTimer = enabled ? setTimeout(thumbTick, THUMB_FIRST_MS) : null
+}
+
+async function thumbTick() {
+  try {
+    const data = await grabThumb()
+    if (data && thumbTimer !== null) notify('thumb', { data })
+  } catch {
+    // no frame right now (tab switching, capture ending): try next round
+  }
+  if (thumbTimer !== null) thumbTimer = setTimeout(thumbTick, THUMB_EVERY_MS)
+}
+
+/** Current frame of the captured tab, cropped to 16:9, as base64 JPEG under THUMB_MAX_BYTES. */
+async function grabThumb() {
+  const track = stream?.getVideoTracks()[0]
+  if (!track || track.readyState !== 'live') return null
+  const frame = await new ImageCapture(track).grabFrame()
+  const canvas = new OffscreenCanvas(THUMB_W, THUMB_H)
+  const scale = Math.max(THUMB_W / frame.width, THUMB_H / frame.height)
+  const w = frame.width * scale
+  const h = frame.height * scale
+  canvas.getContext('2d').drawImage(frame, (THUMB_W - w) / 2, (THUMB_H - h) / 2, w, h)
+  frame.close()
+  for (const quality of [0.7, 0.5, 0.35]) {
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality })
+    if (blob.size <= THUMB_MAX_BYTES) {
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      return btoa(bin)
+    }
+  }
+  return null
+}
+
 async function sendChat(text) {
   if (!room) throw new Error('Not connected')
   const payload = encoder.encode(JSON.stringify({ t: 'chat', text: String(text).slice(0, MAX_CHAT) }))
   await room.localParticipant.publishData(payload, { reliable: true })
 }
 
+// Any viewer can send data, so a flood must not reach storage/UI: each sender gets a small burst,
+// then about one message a second. The host is told once per FLOOD_NOTICE_MS so they can kick/ban.
+const MAX_PACKET = 4096
+const CHAT_BURST = 5
+const CHAT_PER_SEC = 1
+const FLOOD_NOTICE_MS = 30000
+const chatBuckets = new Map() // identity -> { tokens, at, noticeAt }
+
+function allowChat(identity) {
+  const now = Date.now()
+  const b = chatBuckets.get(identity) ?? { tokens: CHAT_BURST, at: now, noticeAt: 0 }
+  b.tokens = Math.min(CHAT_BURST, b.tokens + ((now - b.at) / 1000) * CHAT_PER_SEC)
+  b.at = now
+  chatBuckets.set(identity, b)
+  if (b.tokens >= 1) {
+    b.tokens -= 1
+    return { ok: true }
+  }
+  const notice = now - b.noticeAt > FLOOD_NOTICE_MS
+  if (notice) b.noticeAt = now
+  return { ok: false, notice }
+}
+
 function onData(payload, participant) {
+  if (!participant || payload.byteLength > MAX_PACKET) return
+  const verdict = allowChat(participant.identity)
+  if (!verdict.ok) {
+    if (verdict.notice) notify('chat-flood', { name: participant.name || participant.identity })
+    return
+  }
   let msg
   try { msg = JSON.parse(decoder.decode(payload)) } catch { return }
   if (msg?.t !== 'chat' || typeof msg.text !== 'string') return
-  notify('chat-in', { from: participant?.name || participant?.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
+  notify('chat-in', { from: participant.name || participant.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
 }
 
 async function start({ streamId, token, livekitUrl, monitor: initialMonitor, quality, codec }) {
@@ -264,6 +343,8 @@ async function collectStats() {
 }
 
 function stop() {
+  setThumbs(false)
+  chatBuckets.clear()
   clearInterval(statsTimer)
   statsTimer = null
   videoPub = null

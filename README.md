@@ -1,10 +1,11 @@
 # Watch Party
 
-Stream a browser tab to friends through your own server. The host uses a Chrome/Edge extension; friends just open a link.
+Stream a browser tab to friends through your own server. The host uses a Chrome/Edge extension; friends just open a link,
+or find public rooms on the server's home page.
 
 ```
 Host (extension) --WebRTC--> LiveKit SFU --WebRTC--> Friends (web page)
-                 --REST----> Token API (Node)  <--- viewer page + API
+                 --REST----> Token API (Node)  <--- lobby (/), viewer page (/r/CODE) + API
 ```
 
 ## Features
@@ -17,6 +18,10 @@ Host (extension) --WebRTC--> LiveKit SFU --WebRTC--> Friends (web page)
   Other sites' tab titles are never sent automatically.
 - **Host monitor volume**: mute/turn down your own speakers; friends still hear full volume.
 - **Viewer page**: YouTube-like player, theater mode, fullscreen, picture-in-picture, chat.
+- **Public or private rooms**: private (link only) by default; public rooms show on the home page (the lobby) with
+  a thumbnail of the streamed tab, refreshed about once a minute. Join any room by code or link from the lobby.
+- **Kick and ban**: in the side panel, click a viewer's name to kick them (they may come back) or ban them from
+  the room until it closes; unban from the Banned list.
 - **Thai and English**: extension and viewer page follow the browser language; switch with the TH | EN
   button (remembered per browser).
 
@@ -27,8 +32,8 @@ DRM-protected sites (Netflix, Disney+, ...) show a black picture to viewers; thi
 | Path | What |
 |---|---|
 | `docker-compose.yml`, `livekit.yaml` | LiveKit SFU |
-| `server/` | Token API (create / join / title / close rooms) + serves the viewer page |
-| `web/` | Viewer page (`/r/<code>`) |
+| `server/` | Token API (rooms, join, title, visibility, thumbnail, kick / ban, LiveKit webhook) + serves the pages |
+| `web/` | Lobby (`/`: join by code, public rooms) and viewer page (`/r/<code>`) |
 | `extension/` | MV3 extension for the host: popup, offscreen (tab capture -> LiveKit), side panel (chat, stats) |
 
 ## Run locally
@@ -50,7 +55,9 @@ After changing server or viewer code, run `npm run up` again (it rebuilds the im
 For development with auto-reload instead: `docker compose stop server`, then `npm run dev` (port 3000).
 
 Load the extension: `chrome://extensions` (or `edge://extensions`) -> Developer mode -> **Load unpacked** -> `extension/`.
-Open a video tab, click the extension icon, **Start**, and send the link to friends.
+Open a video tab, click the extension icon, choose **Private** (link only) or **Public** (listed on the lobby),
+**Start**, and send the link to friends. The side panel (button in the popup) has the chat, the viewer list
+(click a name to kick or ban) and the stream stats. Open `http://localhost:3000/` to see the lobby.
 
 ## Put it on the internet
 
@@ -61,7 +68,7 @@ What must be reachable from outside:
 | Viewer page + API (token server) | HTTPS | through Caddy (`TLS_MODE`), never `:3000` directly |
 | LiveKit signaling (path `/rtc`) | WSS | through Caddy; Caddy blocks the LiveKit API (`/twirp`) |
 | LiveKit media (`RTC_UDP_PORT`) | **UDP** | direct (no proxy or CDN can carry it). **Same port number outside and inside** |
-| LiveKit media fallback (`7881`) | TCP | optional, for viewers on networks that block UDP. Same number outside and inside |
+| LiveKit media fallback (`7881`) | TCP | optional, for viewers on networks that block UDP. Same number outside and inside; set `RTC_TCP_BIND=0.0.0.0` |
 
 Why the same number: LiveKit tells viewers "send media to `NODE_IP:port`". If the outside port differs from the one
 LiveKit listens on, viewers send to the wrong port and see no picture.
@@ -70,6 +77,7 @@ The media ports always connect straight to your server, so viewers can see its I
 Cloudflare. Cloudflare protects the web part only.
 
 `:3000` and `:7880` listen on `127.0.0.1` only (`LOCAL_BIND`); the host's extension on the same PC uses them directly.
+The TCP fallback `:7881` is local too until you set `RTC_TCP_BIND=0.0.0.0` (only if you forward it).
 
 Pick the setup that matches your machine. Below, `example.com`, `your-ddns-host.example.net` and ports
 `20001`/`20003` are placeholders: use your own.
@@ -79,7 +87,8 @@ Pick the setup that matches your machine. Below, `example.com`, `your-ddns-host.
 A VPS, or a home line with a public IP where you can forward ports. Caddy gets Let's Encrypt certificates itself.
 
 1. DNS: `watch.example.com` and `lk.example.com` -> A record to your public IP.
-2. Open / forward (same number outside and inside): TCP `80`, `443`, `7881`; UDP `RTC_UDP_PORT`.
+2. Open / forward (same number outside and inside): TCP `80`, `443`; UDP `RTC_UDP_PORT`. Optional TCP `7881`
+   (then `RTC_TCP_BIND=0.0.0.0`).
 3. `.env`:
    ```env
    TLS_MODE=direct
@@ -107,7 +116,7 @@ As A, but the web part goes through Cloudflare (hides the web origin, adds DDoS 
    - Configuration Rule for the two hostnames: SSL **Full (strict)**.
    - Security rules (WAF) -> custom rule, action **Block** (extra layer; Caddy blocks `/twirp` too):
      `(http.host eq "lk.example.com" and not starts_with(http.request.uri.path, "/rtc"))`
-4. Open / forward: TCP `CADDY_PORT` (and `7881`), UDP `RTC_UDP_PORT`. With `CADDY_PORT=443` no Origin Rule is
+4. Open / forward: TCP `CADDY_PORT` (and `7881` with `RTC_TCP_BIND=0.0.0.0`), UDP `RTC_UDP_PORT`. With `CADDY_PORT=443` no Origin Rule is
    needed; any other port needs an Origin Rule that rewrites the destination port to it.
 5. `.env`: as in A, but
    ```env
@@ -168,8 +177,27 @@ new IP. A DNS failure keeps the current IP. Rooms that are live at that moment d
   Only name a header that your proxy always sets **and** make sure clients can't reach the server without going
   through that proxy; otherwise anyone can send a fake header and get a fresh limit with every request.
   An unknown value stops the server at start-up.
-- `MAX_ROOMS` caps open rooms (`503` beyond it); `MAX_VIEWERS` caps viewers per room.
+- `MAX_ROOMS` caps open rooms (`503` beyond it) and `MAX_ROOMS_PER_IP` the rooms one public IP may hold (default 3,
+  `429`); `MAX_VIEWERS` caps viewers per room. A room is freed as soon as LiveKit closes it (nobody in it for
+  10 minutes), not only when the host ends it; every 5 minutes the server also drops rooms LiveKit no longer has,
+  and any room older than `ROOM_MAX_HOURS` (default 24). LiveKit itself never creates rooms on its own
+  (`auto_create: false`).
+- Room codes are 8 characters (40 bits): a private room's link is its only secret. Each IP may try 20 unknown codes
+  per 10 minutes (`429` after that), on top of the per-minute limits.
+- Names and titles lose control characters and invisible / text-direction marks; pages isolate stranger-written
+  text. Pages are served with a strict Content-Security-Policy (scripts and styles from the same origin only,
+  connections only to this server and `LIVEKIT_URL`, no framing).
+- Rooms are private (link only) unless the host makes them public. `LOBBY=off` turns public rooms and the room
+  list off; `MAX_PUBLIC_ROOMS` caps how many can be public at once. The list (`GET /api/rooms`) shows only public
+  rooms whose host is streaming, is cached for 5 seconds, and never includes host keys or tokens.
 - Caddy blocks the LiveKit API (`/twirp`) on the public hostname; behind Cloudflare also add the WAF rule (setup B).
+- The host can kick a viewer (they may come back) or ban them from the room until it closes. A ban matches the
+  viewer's browser (a random id the viewer page keeps) or their IP, so it also uses `CLIENT_IP_HEADER`. The IP part
+  only stops browsers new to the room (someone on the same connection who was already watching stays), and LAN /
+  loopback addresses are never banned, so a proxy address can't lock everyone out.
+- Chat is rate-limited in every client (host and viewers drop a sender's messages beyond a short burst).
+  Viewer tokens live 5 minutes, and LiveKit reports every join to the token server (`WEBHOOK_URL`, internal
+  network only; Caddy refuses `/api/livekit/*` from outside), which removes a banned viewer at once.
 
 ### Pinned versions
 
@@ -213,3 +241,4 @@ Quality starts low and sharpens over ~10-25 s while WebRTC measures the availabl
 - [x] Step 5: Chat (viewer page + host side panel)
 - [x] Step 6: Edge cases (room full, host leaves, room closed, friendly errors)
 - [x] Step 7: Expose to the internet (relay/DDNS + Cloudflare guide, rate limits, relay-IP watcher, Docker auto-start)
+- [x] Thai / English, kick and ban, public / private rooms, lobby with thumbnails, abuse hardening (v0.9.2)

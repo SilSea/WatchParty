@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="sidepanel.css">
@@ -7,7 +7,33 @@
 <body>
   <header>
     <div class="top"><div id="status" class="status idle"></div><div id="lang"></div></div>
-    <div id="members" class="members"></div>
+    <div id="vis-row" class="vis-row" hidden>
+      <span id="vis-state" class="vis-state"></span>
+      <button id="vis-toggle" type="button" class="link-btn"></button>
+      <span id="vis-warn" class="vis-warn" hidden></span>
+    </div>
+    <div id="members-block" class="members-block" hidden>
+      <div id="members-title" class="block-title"></div>
+      <div id="members" class="members"></div>
+      <div id="member-menu" class="member-menu" hidden>
+        <div class="member-menu-name" id="member-menu-name"></div>
+        <div id="member-menu-actions" class="row">
+          <button id="kick-btn" type="button" class="secondary" data-i18n="kick"></button>
+          <button id="ban-btn" type="button" class="danger-outline" data-i18n="ban"></button>
+        </div>
+        <div id="ban-confirm" hidden>
+          <p id="ban-confirm-text" class="warn-text"></p>
+          <div class="row">
+            <button id="ban-yes" type="button" class="danger" data-i18n="banYes"></button>
+            <button id="ban-no" type="button" class="secondary" data-i18n="cancel"></button>
+          </div>
+        </div>
+      </div>
+      <details id="bans" class="bans" hidden>
+        <summary id="bans-title"></summary>
+        <ul id="bans-list"></ul>
+      </details>
+    </div>
     <div id="stream-tab" class="stream-tab"></div>
     <form id="party-title-form" class="party-title" hidden>
       <label for="party-title" data-i18n="partyTitle"></label>
@@ -20,7 +46,14 @@
         <button id="party-title-auto" type="button" class="link-btn" data-i18n="useYouTubeTitle" hidden></button>
       </div>
     </form>
-    <div id="stats" class="stats" hidden></div>
+    <div id="stats" class="stats" hidden>
+      <div id="stats-head" class="stats-head"></div>
+      <div id="stats-line" class="stats-line"></div>
+      <details id="stats-more" class="stats-more">
+        <summary data-i18n="statsDetails"></summary>
+        <div id="stats-detail"></div>
+      </details>
+    </div>
     <div class="quality">
       <span data-i18n="quality"></span>
       <select id="quality" data-i18n-aria="quality"></select>
@@ -42,6 +75,7 @@
   <script src="quality-ui.js"></script>
   <script src="monitor.js"></script>
   <script src="title-ui.js"></script>
+  <script src="visibility-ui.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

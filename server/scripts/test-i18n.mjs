@@ -20,7 +20,7 @@ const vars = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join('
 
 const sources = {
   'extension/i18n.js': ['extension/popup.html', 'extension/sidepanel.html'],
-  'web/i18n.js': ['web/index.html'],
+  'web/i18n.js': ['web/room.html', 'web/lobby.html'],
 }
 for (const [file, pages] of Object.entries(sources)) {
   const { STRINGS, t, setLang } = load(file)

@@ -38,3 +38,27 @@ details select { margin-bottom: 4px; }
 .lang-toggle { display: inline-flex; border: 1px solid #262b36; border-radius: 6px; overflow: hidden; }
 .lang-btn { margin: 0; padding: 2px 8px; border: 0; border-radius: 0; background: transparent; color: #8a93a6; font-size: 11px; }
 .lang-btn[aria-pressed="true"] { background: #6c8cff; color: #fff; }
+
+/* U2 layout */
+button.big { font-size: 15px; font-weight: 600; padding: 11px 12px; margin-top: 12px; }
+button.secondary { background: #171a21; border-color: #2f3646; color: #e8eaf0; }
+button.secondary:hover { border-color: #6c8cff; }
+button.stop { width: 100%; margin-top: 12px; }
+#advanced { margin-top: 12px; padding-top: 10px; border-top: 1px solid #262b36; display: grid; gap: 4px; }
+#advanced summary { cursor: pointer; }
+#advanced label { display: block; margin-top: 6px; }
+.live-dot { font-weight: 600; margin: 0; }
+#copy { white-space: nowrap; }
+
+/* Public / private */
+.vis-choice { border: 0; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.vis-choice legend { color: #8a93a6; padding: 0; margin-bottom: 4px; }
+.vis-choice label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; margin: 0;
+  border: 1px solid #262b36; border-radius: 8px; padding: 7px 10px; cursor: pointer; color: #e8eaf0; }
+.vis-choice label:has(input:checked) { border-color: #6c8cff; background: #161b2b; }
+.vis-choice input { grid-row: span 2; accent-color: #6c8cff; margin: 0; }
+.vis-title { font-weight: 600; }
+.vis-hint { grid-column: 2; color: #8a93a6; font-size: 11px; }
+.vis-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; }
+.vis-row.public .vis-state { color: #f5a623; }
+.vis-warn { flex-basis: 100%; color: #f5a623; font-size: 11px; }

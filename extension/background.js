@@ -26,8 +26,10 @@ const IDLE = {
   tabTitle: null, // captured tab's title, shown to the host only
   title: null, // party title viewers see
   titleMode: 'auto', // auto: follow the YouTube video title | manual: host typed one
+  visibility: 'private', // private: link only | public: listed in the server's lobby
   name: null,
   members: [],
+  bans: [], // [{ banId, name, at }] this room's bans (host view: no IP)
   viewers: 0,
   stats: null,
   error: null, // text in the language at the time
@@ -91,7 +93,11 @@ async function api(server, path, body) {
   }
   const data = await res.json().catch(() => ({}))
   if (res.status === 502) throw i18nError('errLivekit')
+  if (data.reason === 'too-many-rooms') throw i18nError('errTooManyRooms')
   if (res.status === 429) throw i18nError('errRateLimited')
+  if (data.reason === 'lobby-off') throw i18nError('errLobbyOff')
+  if (data.reason === 'public-full') throw i18nError('errPublicFull')
+  if (res.status === 404 && /Room not found/.test(data.error ?? '')) throw i18nError('errRoomGone')
   if (res.status === 503) throw i18nError('errServerFull')
   if (!res.ok) throw data.error || data.message ? new Error(data.error ?? data.message) : i18nError('errServer', { status: res.status })
   return data
@@ -105,7 +111,7 @@ function friendlyCaptureError(message) {
   return new Error(message)
 }
 
-async function startParty({ tabId, server, name, title }) {
+async function startParty({ tabId, server, name, title, visibility = 'private' }) {
   const current = await getState()
   if (current.status === 'live' || current.status === 'starting') throw i18nError('errAlreadyLive')
 
@@ -126,8 +132,8 @@ async function startParty({ tabId, server, name, title }) {
     } catch (err) {
       throw friendlyCaptureError(err.message ?? String(err))
     }
-    const room = await api(server, '/api/rooms', { name, title })
-    await setState({ code: room.code, hostKey: room.hostKey, viewerUrl: room.viewerUrl })
+    const room = await api(server, '/api/rooms', { name, title, visibility })
+    await setState({ code: room.code, hostKey: room.hostKey, viewerUrl: room.viewerUrl, visibility: room.visibility ?? 'private' })
 
     await ensureOffscreen()
     const { monitor, quality = 'auto', codec = 'auto' } = await chrome.storage.local.get(['monitor', 'quality', 'codec'])
@@ -143,6 +149,7 @@ async function startParty({ tabId, server, name, title }) {
     })
     if (!res?.ok) throw res?.error ? friendlyCaptureError(res.error) : i18nError('errCaptureFailed')
 
+    if (room.visibility === 'public') await chrome.runtime.sendMessage({ target: 'offscreen', type: 'thumbs', enabled: true }).catch(() => {})
     await chrome.action.setBadgeBackgroundColor({ color: '#e5484d' })
     await chrome.action.setBadgeText({ text: 'LIVE' })
     return await setState({ status: 'live' })
@@ -224,6 +231,67 @@ async function sendChat(text) {
   return { ok: true }
 }
 
+async function setVisibility(visibility) {
+  const state = await getState()
+  if (state.status !== 'live') throw i18nError('errNotStarted')
+  const res = await api(state.server, `/api/rooms/${state.code}/visibility`, { hostKey: state.hostKey, visibility })
+  // Thumbnails only while public (the server also drops the old one on private).
+  await chrome.runtime.sendMessage({ target: 'offscreen', type: 'thumbs', enabled: res.visibility === 'public' }).catch(() => {})
+  return setState({ visibility: res.visibility })
+}
+
+/** Lobby thumbnail from the offscreen document. Best effort: a failed upload is just skipped. */
+async function uploadThumb(data) {
+  const state = await getState()
+  if (state.status !== 'live' || state.visibility !== 'public' || typeof data !== 'string') return { ok: false }
+  try {
+    await api(state.server, `/api/rooms/${state.code}/thumb`, { hostKey: state.hostKey, image: data })
+    return { ok: true }
+  } catch (err) {
+    console.warn('thumbnail upload failed', err?.message ?? err)
+    return { ok: false }
+  }
+}
+
+// ---- Moderation (host only; the server checks hostKey) ----
+async function moderate(action, body) {
+  const state = await getState()
+  if (state.status !== 'live') throw i18nError('errNotStarted')
+  try {
+    return await api(state.server, `/api/rooms/${state.code}/${action}`, { hostKey: state.hostKey, ...body })
+  } catch (err) {
+    if (/No such viewer/.test(err.message)) throw i18nError('errViewerGone')
+    throw err
+  }
+}
+const memberName = (state, identity) => state.members.find((m) => m.identity === identity)?.name ?? '?'
+
+async function kickViewer(identity) {
+  const name = memberName(await getState(), identity)
+  await moderate('kick', { identity })
+  await appendChat(systemMsg('sysKicked', { name }))
+  return { ok: true }
+}
+
+async function banViewer(identity) {
+  const res = await moderate('ban', { identity })
+  const { bans = [] } = await getState()
+  await setState({ bans: [...bans, { banId: res.banId, name: res.name, at: res.at }] })
+  await appendChat(systemMsg('sysBanned', { name: res.name }))
+  return { ok: true }
+}
+
+async function unbanViewer(banId) {
+  const { bans = [] } = await getState()
+  const ban = bans.find((b) => b.banId === banId)
+  await moderate('unban', { banId }).catch((err) => {
+    if (!/No such ban/.test(err.message)) throw err // already gone on the server: just drop it here
+  })
+  await setState({ bans: bans.filter((b) => b.banId !== banId) })
+  if (ban) await appendChat(systemMsg('sysUnbanned', { name: ban.name }))
+  return { ok: true }
+}
+
 async function updateMembers(members) {
   const prev = (await getState()).members ?? []
   const prevIds = new Set(prev.map((m) => m.identity))
@@ -242,10 +310,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     connection: () => setState({ connection: msg.state }),
     stats: () => setState({ stats: msg.stats }),
     'chat-in': () => appendChat({ from: msg.from, text: msg.text, ts: msg.ts }),
+    'chat-flood': () => appendChat(systemMsg('sysChatFlood', { name: String(msg.name ?? '?').slice(0, 40) })),
     'chat-send': () => sendChat(msg.text),
     switch: () => switchTab(msg.tabId),
     'set-title': () => setTitle(msg.title, 'manual'),
     'title-auto': () => setAutoTitle(),
+    visibility: () => setVisibility(msg.visibility === 'public' ? 'public' : 'private'),
+    thumb: () => uploadThumb(msg.data),
+    kick: () => kickViewer(msg.identity),
+    ban: () => banViewer(msg.identity),
+    unban: () => unbanViewer(msg.banId),
     ended: async () => {
       if ((await getState()).status === 'idle') return
       await stopParty()

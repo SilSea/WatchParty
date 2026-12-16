@@ -7,3 +7,4 @@ rtc:
   use_external_ip: false  # NODE_IP is set explicitly (a relay's IP can't be found via STUN)
 room:
   empty_timeout: 600    # seconds an empty room stays alive
+  auto_create: false    # only the token server creates rooms (with the viewer cap + title)

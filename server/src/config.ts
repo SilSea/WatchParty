@@ -21,6 +21,10 @@ export const config = {
   maxViewers: Number(process.env.MAX_VIEWERS ?? 10),
   // Abuse limits. Rates are per client IP per minute (real IP from Cloudflare's CF-Connecting-IP).
   maxRooms: Number(process.env.MAX_ROOMS ?? 20), // open rooms at once (each can cost a lot of bandwidth)
+  maxRoomsPerIp: Number(process.env.MAX_ROOMS_PER_IP ?? 3), // open rooms one public IP may hold
+  // Lobby: the public room list at / (GET /api/rooms). off = no list; every room is link-only.
+  lobby: !/^(off|false|0|no)$/i.test(process.env.LOBBY ?? 'on'),
+  maxPublicRooms: Number(process.env.MAX_PUBLIC_ROOMS ?? 20),
   // Header with the real client IP (see client-ip.ts). Default none = socket address.
   clientIpHeader: parseClientIpHeader(process.env.CLIENT_IP_HEADER),
   rateLimit: {
@@ -29,6 +33,9 @@ export const config = {
     join: Number(process.env.RATE_LIMIT_JOIN_PER_MIN ?? 30),
     lookup: Number(process.env.RATE_LIMIT_LOOKUP_PER_MIN ?? 60), // GET /api/rooms/:code (code guessing)
     hostAction: Number(process.env.RATE_LIMIT_HOST_PER_MIN ?? 60), // title / close (wrong hostKey guessing)
+    lobby: Number(process.env.RATE_LIMIT_LOBBY_PER_MIN ?? 60), // GET /api/rooms (the page refreshes every 15 s)
   },
-  roomTtlMs: 12 * 60 * 60 * 1000,
+  // A room ends when LiveKit closes it (nobody in it for 10 min) or the host ends it; this is only the
+  // upper bound for one that never ends (e.g. left streaming for days).
+  roomMaxAgeMs: Number(process.env.ROOM_MAX_HOURS ?? 24) * 60 * 60 * 1000,
 }
