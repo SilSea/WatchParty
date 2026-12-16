@@ -28,6 +28,7 @@ r = await req('POST', '/api/rooms', { name: 'Host', title: 'Movie night' })
 check('create 200', r.status === 200, JSON.stringify(r.json))
 const room = r.json
 check('create has 8-char code', /^[A-Z2-9]{8}$/.test(room.code))
+check('create gives a public LiveKit URL for hosts on other PCs', typeof room.livekitPublicUrl === 'string' && /^wss?:\/\//.test(room.livekitPublicUrl))
 const publicUrl = (process.env.PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 check('create has viewerUrl', room.viewerUrl === `${publicUrl}/r/${room.code}`, room.viewerUrl)
 check('CORS header', r.headers.get('access-control-allow-origin') === '*')

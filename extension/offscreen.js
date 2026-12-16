@@ -9,6 +9,7 @@ const MAX_CHAT = 500
 const STATS_EVERY_MS = 2000
 
 let room = null
+let connecting = false // connect attempts in progress: a failed attempt's Disconnected isn't the party ending
 let stream = null
 let audioCtx = null
 let monitorGain = null // host's own speakers only; viewers always get full volume
@@ -163,7 +164,7 @@ function onData(payload, participant) {
   notify('chat-in', { from: participant.name || participant.identity || '?', text: msg.text.slice(0, MAX_CHAT), ts: Date.now() })
 }
 
-async function start({ streamId, token, livekitUrl, monitor: initialMonitor, quality, codec }) {
+async function start({ streamId, token, livekitUrl, livekitPublicUrl, monitor: initialMonitor, quality, codec }) {
   if (initialMonitor) monitor = { ...monitor, ...initialMonitor }
   qualitySetting = quality === 'auto' || Q.PRESETS[quality] ? quality : 'auto'
   currentPreset = qualitySetting === 'auto' ? Q.AUTO_START : qualitySetting
@@ -182,10 +183,28 @@ async function start({ streamId, token, livekitUrl, monitor: initialMonitor, qua
     .on(RoomEvent.Reconnecting, () => notify('connection', { state: 'reconnecting' }))
     .on(RoomEvent.Reconnected, () => notify('connection', { state: 'connected' }))
     .on(RoomEvent.Disconnected, () => {
-      if (room) notify('ended', { reasonKey: 'endedLivekit' })
+      if (room && !connecting) notify('ended', { reasonKey: 'endedLivekit' })
     })
 
-  await room.connect(livekitUrl, token, { autoSubscribe: false })
+  // The server may hand out a local address (ws://localhost:7880) that only works on the PC running LiveKit;
+  // on any other PC that fails at once, so try the public URL next.
+  connecting = true
+  try {
+    let lastErr
+    for (const url of [...new Set([livekitUrl, livekitPublicUrl].filter(Boolean))]) {
+      try {
+        await room.connect(url, token, { autoSubscribe: false })
+        lastErr = null
+        break
+      } catch (err) {
+        lastErr = err
+        console.warn(`LiveKit: could not connect to ${url}`, err?.message ?? err)
+      }
+    }
+    if (lastErr) throw lastErr
+  } finally {
+    connecting = false
+  }
 
   // ScreenShare tracks read `screenShareEncoding`, NOT `videoEncoding`; without it livekit-client
   // falls back to its screen-share preset (2.5 Mbps @ 15 fps). Single layer (no simulcast): the

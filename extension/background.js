@@ -162,6 +162,7 @@ async function startParty({ tabId, server, name, title, visibility = 'private' }
       streamId,
       token: room.token,
       livekitUrl: room.livekitUrl,
+      livekitPublicUrl: room.livekitPublicUrl, // fallback when the first URL is only reachable on the server's PC
       monitor,
       quality,
       codec,
